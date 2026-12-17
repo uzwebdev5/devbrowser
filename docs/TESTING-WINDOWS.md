@@ -1,0 +1,221 @@
+# DevBrowser: Windows 10/11 manual test checklist
+
+Run this checklist on a real Windows 10 or 11 x64 PC after each phase. Phase 1 items marked (W) in [ROADMAP.md](ROADMAP.md) can only be checked on Windows. Tick each box only when the expected result happens. Note anything that differs.
+
+## How to update and run
+
+1. Open a terminal in the project folder and get the latest code:
+   ```
+   git pull
+   ```
+2. Install dependencies **only if `package.json` or `package-lock.json` changed** in the pull. Check with `git diff --name-only ORIG_HEAD HEAD`. If either file is listed, run:
+   ```
+   npm install
+   ```
+   This compiles `better-sqlite3` and needs the Visual Studio C++ workload (see the README, Windows prerequisites).
+3. Build the app:
+   ```
+   npm run build
+   ```
+4. Start the app:
+   ```
+   npm start
+   ```
+
+Common install errors:
+
+- `gyp ERR! find VS ... missing any VC++ toolset`: install the **Desktop development with C++** workload (see the README), delete `node_modules`, run `npm install` again.
+- `Error: Electron uninstall` when running `npm start`: the Electron binary was not downloaded during `npm install`. Check that the PC can reach github.com, delete `node_modules`, run `npm install` again, then `npm run build` and `npm start`.
+
+## Reporting a problem
+
+For each problem, write down:
+
+1. **What you did**: the exact steps, including the keys or buttons you pressed and the URL you typed.
+2. **Expected**: what the checklist says should happen.
+3. **Got**: what actually happened.
+4. **Screenshot**: a screenshot of the window (Win+Shift+S), or of the screen if the app closed.
+5. **Terminal text**: copy the full error from the terminal where you ran `npm start` or `npm install`. Do not paste only the last line.
+
+Send all five to the developer.
+
+## Phase 1: Core browser
+
+### Real sites and video
+
+- [ ] Type `google.com` in the address bar and press Enter. The Google page loads with its logo and search box, and the tab title updates.
+- [ ] Open `youtube.com`, play any video. Video plays with sound and the progress bar moves.
+- [ ] Open `github.com/login`. The sign-in form is shown. You can click into the username field and type.
+
+### Window buttons (W)
+
+- [ ] Click the minimize button in the custom title bar. The window goes to the taskbar.
+- [ ] Click the maximize button. The window fills the screen. Click again to restore the previous size.
+- [ ] Click the close button. The app closes with no error dialog.
+- [ ] Drag the title bar to move the window. Drag a window edge to resize it. Both work.
+- [ ] Double-click an empty part of the title bar. The window maximizes or restores.
+
+### Tabs
+
+- [ ] Press Ctrl+T. A new tab opens and the address bar is focused.
+- [ ] Press Ctrl+W on a tab. It closes. The neighbouring tab becomes active.
+- [ ] Press Ctrl+Shift+T. The last closed tab reopens with the same page.
+- [ ] Press Ctrl+Tab. The next tab becomes active. Press Ctrl+Shift+Tab. The previous tab becomes active. Works at the first and last tab too (wraps around).
+- [ ] Right-click a tab, choose **Pin**. The tab shrinks to an icon and stays at the left. Right-click again, choose **Unpin**. It returns to normal size.
+- [ ] Right-click a tab, choose **Duplicate**. A second tab opens with the same page.
+- [ ] Drag a tab to a new position in the tab strip. It stays where dropped. Other tabs move aside.
+- [ ] Open a site with a favicon (for example `github.com`). The tab shows its icon and page title. While the page loads, the tab shows a loading indicator.
+- [ ] Right-click a tab and choose **Close**. The tab closes. Right-click a tab and choose **Reopen closed tab**. The tab comes back. Every item in the tab menu does what its label says.
+
+### Navigation
+
+- [ ] Open `google.com`, then `github.com`. Click Back. Google returns. Click Forward. GitHub returns.
+- [ ] Press Alt+Left and Alt+Right. Same result as the Back and Forward buttons.
+- [ ] Click Reload (or press Ctrl+R or F5) on a page. The page reloads.
+- [ ] Open `youtube.com`, then click Stop while the page is still loading (or reload and press Stop quickly). Loading stops and the Stop button changes back to Reload.
+- [ ] Right-click on a page with no link selected. A context menu appears with Back, Forward, Reload and Copy items.
+- [ ] Right-click a link. The menu includes Open in new tab.
+
+### Address bar
+
+- [ ] Type `https://example.com` and press Enter. The page loads.
+- [ ] Type `how to make pasta` and press Enter. The default search engine opens with those words as the search (DuckDuckGo by default).
+- [ ] Type a word that you searched for before (or visited) in the address bar. A suggestion list appears.
+- [ ] Use the **Down** and **Up** arrow keys to move through suggestions. The highlighted row changes. Press Enter on one. It opens.
+- [ ] Move the mouse over a suggestion. It highlights. Click it. It opens.
+- [ ] Press Esc while the list is open. The list closes and the typed text stays.
+- [ ] Bookmarked pages also appear in suggestions. Type part of a bookmarked title or URL to check.
+- [ ] Open `https://github.com`. The address bar shows a lock icon. Click it. Certificate and connection details appear.
+- [ ] Open an `http://` site (for example `http://example.com`). The address bar shows a "not secure" indicator instead of the lock.
+- [ ] Press Ctrl+L. The address bar is focused and the URL is selected. Works while a web page has keyboard focus.
+
+### Find in page
+
+- [ ] Open a long page, for example `en.wikipedia.org/wiki/Electron`. Press Ctrl+F. A find bar appears with the cursor in it.
+- [ ] Type a common word. Matches are counted and highlighted. Press Enter and Shift+Enter to move between matches.
+- [ ] Press Esc. The find bar closes.
+
+### Zoom
+
+- [ ] On any page, press Ctrl+Plus (the `+` key with Ctrl). The page gets larger.
+- [ ] Press Ctrl+Minus. The page gets smaller.
+- [ ] Press Ctrl+0. The page returns to 100 percent.
+- [ ] Zoom a site, then reopen it in a new tab. Check the zoom level is kept for that site.
+
+### Fullscreen
+
+- [ ] Press F11. The window fills the whole screen with no title bar. Press F11 again. It returns to the window.
+- [ ] Open a YouTube video and click the fullscreen button in the player. The video fills the screen. Press Esc. It returns to the page.
+- [ ] Press F11 while a YouTube video is fullscreen. The video and window both leave fullscreen without an error.
+
+### Keyboard shortcuts (SPEC section 4)
+
+Check each one with focus in a web page and again with focus in the address bar.
+
+- [ ] Ctrl+T opens a new tab.
+- [ ] Ctrl+W closes the current tab.
+- [ ] Ctrl+Shift+T restores the last closed tab.
+- [ ] Ctrl+Tab and Ctrl+Shift+Tab switch tabs.
+- [ ] Ctrl+L focuses the address bar.
+- [ ] Ctrl+R reloads the page.
+- [ ] Ctrl+F opens find in page.
+- [ ] Ctrl+D opens the bookmark dialog for the current page.
+- [ ] Ctrl+H opens the History page.
+- [ ] Ctrl+J opens the Downloads page.
+- [ ] Ctrl+Plus, Ctrl+Minus and Ctrl+0 change zoom.
+- [ ] Ctrl+Shift+O opens the Bookmarks page. Ctrl+Shift+R also reloads. F11 toggles fullscreen.
+
+- [ ] Ctrl+Shift+N opens an incognito window (violet "Private" UI). Detailed incognito checks are in the Phase 2 section.
+
+### Bookmarks
+
+- [ ] Open `wikipedia.org`. Press Ctrl+D. A bookmark dialog appears. Save it. The star icon in the address bar shows the page is bookmarked.
+- [ ] Press Ctrl+D again on the same page. The dialog shows the existing bookmark and lets you remove it.
+- [ ] Open the Bookmarks page (Ctrl+Shift+O). Edit the bookmark: change its title and save. The new title shows in the list.
+- [ ] Create a folder in the Bookmarks page. Move a bookmark into it. The bookmark appears inside the folder.
+- [ ] Use the search box on the Bookmarks page. Type part of a title. Only matching bookmarks show.
+- [ ] Export bookmarks to HTML. Choose a file path. A file is created. Open it in Notepad: it contains your bookmarks.
+- [ ] Export bookmarks to JSON. Same check.
+- [ ] Delete all bookmarks. Import the HTML file you exported. The bookmarks and folders come back.
+- [ ] Import the JSON file you exported. Same check.
+- [ ] Close and reopen the app. Bookmarks are still there.
+
+### History
+
+- [ ] Visit three different sites. Press Ctrl+H. The History page lists all three, newest first.
+- [ ] Type part of a site name in the History search box. Only matching entries show.
+- [ ] Use the date filter to show only today's entries. Visits from earlier days are hidden.
+- [ ] Delete one entry (its delete button or menu). It disappears. The other entries remain.
+- [ ] Click **Clear all history** and confirm. The list is empty. Visit a site again. It appears again.
+- [ ] Type a visited site in the address bar. It appears in the suggestions.
+
+### Downloads
+
+- [ ] Download a file of about 50 MB or more (for example a large file from a site you trust). While downloading, press Ctrl+J. The Downloads page shows a progress bar that moves.
+- [ ] Click **Pause** on the download. The progress stops. Click **Resume**. It continues to completion.
+- [ ] Start another large download and click **Cancel**. It stops and is marked cancelled. No partial file is left in the Downloads folder.
+- [ ] After a download completes, click **Open**. The file opens in its default application. For an `.exe` or script, the app asks for confirmation before opening it.
+- [ ] Click **Show in folder**. Windows Explorer opens with the file selected.
+- [ ] Close and reopen the app, then open the Downloads page. Completed downloads are still listed.
+
+### New Tab page
+
+- [ ] Open a new tab (Ctrl+T). The New Tab page shows a logo, a search box, speed dial tiles, recent pages and the date and time.
+- [ ] Search from the New Tab page search box. Results open in the default search engine.
+- [ ] Click **Edit** on the speed dial. Add a new tile with a name and URL. Save. The tile appears and opens its site when clicked. Remove a tile. It disappears.
+- [ ] Choose a background image in the New Tab settings. The image shows on the New Tab page. Choose the default background again. The image is removed.
+
+### Session restore and quit
+
+- [ ] Open three tabs with different sites. Close the app with the window close button. Reopen the app. The same three tabs are restored with the same active tab.
+- [ ] Open tabs, then end the app from Task Manager (End task on DevBrowser). Reopen the app. The tabs are restored.
+- [ ] Quit normally with File or the close button. No error dialog appears at quit or at the next start.
+- [ ] Check the terminal running `npm start` for red error lines at startup. There should be no Electron deprecation warnings.
+
+## Phase 2: Privacy (in progress)
+
+(available after Phase 2 is delivered)
+
+### DevShield
+
+- [ ] Open a news site (for example `bbc.com`). Click the DevShield icon. The popup shows counts for ads blocked, trackers blocked and total blocked requests. The counts are above zero.
+- [ ] Turn off protection for this site with the per-site toggle. Reload the page. The counts stop increasing for this site. Turn it back on and reload. Counts rise again.
+- [ ] Turn off the global protection toggle. Reload a news site. The blocked count stops rising. Turn it back on.
+- [ ] Click **Update filter lists** (or the equivalent button). The popup shows the new list version and a status of updated. Without internet the popup shows an error and browsing still works.
+- [ ] Add a site to the whitelist. Reload a page on that site. Its ads and trackers load and the blocked count does not rise.
+- [ ] Open `http://` test pages you know are blocked by EasyList. The request is blocked and the page still works.
+
+### Incognito
+
+- [ ] Open an incognito window with Ctrl+Shift+N. Visit a site and log in to a test account that sets a cookie. Close the window.
+- [ ] Open a normal window and check the site is not logged in (cookies were not shared).
+- [ ] Open History (Ctrl+H). Nothing from the incognito window is listed.
+- [ ] Open Downloads (Ctrl+J). Downloads from the incognito window are not listed.
+- [ ] Look in the app data folder for the incognito session folder after closing the window. It should be gone.
+
+### Permission prompts
+
+- [ ] Open a test page that asks for the camera (for example `webcamtests.com` or a page you use). A prompt appears in the browser. Click **Deny**. The page does not get the camera. Reload and click **Allow**. The camera works.
+- [ ] Repeat with the microphone. Allow, then open the site permission settings and check the setting is saved.
+- [ ] Test location on a page that asks for it. Prompt appears, deny works.
+- [ ] Test notifications on a page that asks for them. Prompt appears, deny works.
+- [ ] Open the per-site permission settings page. Each saved decision is listed. Change one and check the page follows the new setting after reload.
+
+### Clear browsing data
+
+- [ ] Visit a few sites and log in to one. Open the clear browsing data dialog. Choose last hour, then clear. Check that history for that hour is gone.
+- [ ] Clear all data. The login on the test site is gone (you are asked to log in again).
+
+## Known limitations
+
+From the project docs (see [DEVBROWSER.md](../DEVBROWSER.md), [SECURITY.md](SECURITY.md) section 9, [ARCHITECTURE.md](ARCHITECTURE.md)):
+
+- Windows-only parts (installer, DPAPI, VPN) are not verified until tested on Windows 10 and 11.
+- Downloads interrupted by a restart cannot be resumed. They show as interrupted.
+- Remote search suggestions are not implemented. Suggestions come from history, bookmarks and the search engine only.
+- Content blocking is best-effort. It may not catch every ad, and some sites may break. Do not expect all ads to be blocked.
+- Fingerprinting protection is minimal.
+- Electron is not Chrome: there is no Safe Browsing and no Widevine DRM by default. Expect some sites that need DRM to fail.
+- History and bookmarks are not encrypted at rest. Use BitLocker or Windows account protection.
+- The app is not code-signed yet. Windows SmartScreen may warn when you run a built installer.
+- Clipboard history on Windows (Win+V) may keep copied values even after the app clears them.
