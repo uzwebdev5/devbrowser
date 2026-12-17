@@ -172,7 +172,7 @@ Check each one with focus in a web page and again with focus in the address bar.
 - [ ] Quit normally with File or the close button. No error dialog appears at quit or at the next start.
 - [ ] Check the terminal running `npm start` for red error lines at startup. There should be no Electron deprecation warnings.
 
-## Phase 2: Privacy (in progress)
+## Phase 2: Privacy
 
 (available after Phase 2 is delivered)
 
