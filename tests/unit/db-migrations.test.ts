@@ -17,7 +17,7 @@ const tmp = (): string => {
   return d;
 };
 afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop() as string, { recursive: true, force: true });
+  while (dirs.length) rmSync(dirs.pop() as string, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const tables = (db: Database.Database): string[] =>

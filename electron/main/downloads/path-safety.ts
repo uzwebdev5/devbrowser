@@ -35,6 +35,7 @@ export function sanitizeFilename(input: string, fallback = 'download'): string {
 /** True if `candidate` is `root` itself or lies inside it after normalisation (no `..` escape, same drive). */
 export function isPathInside(root: string, candidate: string, p: PathImpl = nodePath): boolean {
   if (!p.isAbsolute(root) || !p.isAbsolute(candidate)) return false;
+  // path.win32.relative already compares case-insensitively (drive letter and folders).
   const rel = p.relative(p.resolve(root), p.resolve(candidate));
   if (rel === '') return true;
   return rel !== '..' && !rel.startsWith(`..${p.sep}`) && !p.isAbsolute(rel);

@@ -13,7 +13,13 @@ export interface OpenOptions {
  */
 export function openDatabase(path: string, opts: OpenOptions = {}): Db {
   const db = new Database(path, { readonly: opts.readonly ?? false });
-  applyPragmas(db);
+  try {
+    applyPragmas(db);
+  } catch (err) {
+    // Release the file handle: Windows cannot rename or delete a file that is still open.
+    db.close();
+    throw err;
+  }
   return db;
 }
 

@@ -19,13 +19,22 @@ export function openWithRecovery(path: string, now: () => number = Date.now): Op
     return rows.length === 1 && rows[0]?.quick_check === 'ok';
   };
   if (path !== ':memory:' && existsSync(path)) {
+    let db: Db | undefined;
     try {
-      const db = openDatabase(path);
+      db = openDatabase(path);
       if (healthy(db)) return { db };
-      db.close();
     } catch (err) {
       const code = (err as { code?: string }).code ?? '';
-      if (!/SQLITE_(CORRUPT|NOTADB)/.test(code)) throw err;
+      if (!/SQLITE_(CORRUPT|NOTADB)/.test(code)) {
+        db?.close();
+        throw err;
+      }
+    }
+    // Every handle must be closed before renaming: Windows refuses to rename an open file (EBUSY).
+    try {
+      db?.close();
+    } catch {
+      /* already unusable; the file is moved aside next */
     }
     const moved = `${path}.corrupt-${now()}`;
     renameSync(path, moved);

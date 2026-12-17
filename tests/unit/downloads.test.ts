@@ -40,6 +40,8 @@ describe('path containment', () => {
     expect(isPathInside('C:\\Users\\u\\Downloads', 'C:\\Users\\u\\Downloads\\..\\Secret\\a', path.win32)).toBe(false);
     expect(isPathInside('C:\\Users\\u\\Downloads', 'D:\\Users\\u\\Downloads\\a', path.win32)).toBe(false);
     expect(isPathInside('C:\\Users\\u\\Downloads', 'c:\\users\\U\\downloads\\a', path.win32)).toBe(true);
+    expect(validateStoredPath('C:\\Users\\u\\Downloads', 'c:\\users\\u\\downloads\\doc.pdf', path.win32)).toBe('c:\\users\\u\\downloads\\doc.pdf');
+    expect(() => validateStoredPath('C:\\Users\\u\\Downloads', 'C:\\Windows\\system32\\x.exe', path.win32)).toThrow();
     expect(isPathInside('relative', '/x', path.posix)).toBe(false);
   });
   it('resolveDownloadTarget sanitises, suffixes collisions and stays inside the folder', () => {
@@ -98,7 +100,7 @@ describe('DownloadService', () => {
   let shell: { openPath: ReturnType<typeof vi.fn<(p: string) => Promise<string>>>; showItemInFolder: ReturnType<typeof vi.fn<(p: string) => void>> };
   let confirm: ReturnType<typeof vi.fn<(n: string) => Promise<boolean>>>;
   let changes: number;
-  const dir = path.join(path.sep, 'dl');
+  const dir = path.resolve(path.sep, 'dl');
 
   beforeEach(() => {
     repos = createRepositories(openMemoryDatabase());
