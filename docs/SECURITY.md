@@ -158,6 +158,16 @@ Known-answer test for wrap/unwrap round trip; tamper (flip bit in ciphertext/AAD
 - Do not claim complete ad blocking; UI says "blocked N requests".
 - Malicious-domain blocking relies on a list source chosen by the owner; no claim of safe browsing equivalence to Google Safe Browsing.
 
+### Phase 2 implementation notes (as built)
+- One installer per session (`attachSessionPrivacy`) owns `onBeforeRequest` (DevShield), `onBeforeSendHeaders` (`Sec-GPC: 1`, `DNT: 1` when enabled) and the permission request/check handlers; it runs for the default session, every incognito session and (later) workspace partitions.
+- Lists are downloaded over HTTPS only (redirects must stay HTTPS), capped at 16 MiB, 60 s timeout, text only (NUL bytes or HTML are rejected), parsed as data and never executed. Lines are error-tolerant; a list with 50% or more invalid rules is rejected and the previous version is kept. Regex rules that look catastrophic are dropped. Engine parsing runs on the main thread (no worker yet).
+- Main-frame navigations are never blocked by DevShield. Whitelisting matches the exact hostname.
+- Blocked-request statistics store only hostnames in hourly aggregates (no full URLs), are never written for incognito, and are pruned after 30 days.
+- Incognito: unique non-`persist:` partition per window, own in-memory download service (database writes throw), no history, no session snapshot, no clean-shutdown flag. On close the partition is cleared (connections, storage, cache, auth cache, DNS cache). Electron cannot destroy a session, so the empty partition object stays in memory until exit. Incognito does not hide activity from websites, the network or the OS; bookmarks and search suggestions are shared with the normal profile.
+- Permissions: exact origin (scheme, host, port); unknown permission types and device APIs are denied; sub-frames only when same-origin with the top page; no answer, timeout (120 s) or closed tab means deny and is not remembered. `navigator.permissions.query` reports "denied" for ask-style kinds because Electron's check handler is synchronous. Pop-ups open only within 3 s of a user gesture or when the site is allowed, then the existing rate limiter applies.
+- Clear browsing data: history and the download list honour the time range; cookies and cache are always cleared for all time (Electron limitation). Third-party cookie blocking is not offered.
+- Ads and trackers are not all blocked: no cosmetic filtering, first-party ads and unlisted hosts pass.
+
 ## 7. DevVPN security notes
 - Credentials via safeStorage; secrets passed to OS tooling via stdin/credential store, not command-line arguments visible to other processes **[verify per approach]**. Commands built with argument arrays (`execFile`, no shell), inputs validated against allowlists (server hostnames, profile names).
 - Status is read from the OS (RAS connection state); the UI never shows "connected" unless the OS reports an established tunnel; no IP-change simulation. Optional verification (egress IP check through a user-approved endpoint) is opt-in because it makes a network call.

@@ -1,6 +1,10 @@
 import { dialog, ipcMain, type WebContents } from 'electron';
 import { accessFor } from '../../../shared/ipc/channels';
+import { exactOrigin } from '../../../shared/privacy/origin';
+import type { PrivacySettingsDto, ShieldSettingsDto } from '../../../shared/privacy/types';
 import type { BrowserCore } from '../browser/browser-core';
+import type { ClearDataService } from '../privacy/clear-data-service';
+import type { CoreRegistry } from '../windows/core-registry';
 import type { SettingsStore } from '../browser/settings';
 import { exportBookmarks, importBookmarks } from '../bookmarks/bookmark-files';
 import { roleOf } from '../security/guards';
@@ -26,20 +30,30 @@ function originOf(url: string): string {
  * overlay view, and page channels only a tab's TOP frame that is currently showing the matching
  * devbrowser://<host> page (so web content in a tab can never call them, even if it had a preload).
  */
-export function registerIpcHandlers(core: BrowserCore, settings: SettingsStore, services: AppServices, trustedUiOrigin: string): IpcRegistry {
-  const chromeWc: WebContents = core.chromeView.webContents;
-
+export function registerIpcHandlers(
+  cores: CoreRegistry<BrowserCore>,
+  settings: SettingsStore,
+  services: AppServices,
+  trustedUiOrigin: string,
+  clearData: ClearDataService,
+): IpcRegistry {
   const isTrustedSender = (event: IpcEventLike, channel: string): boolean => {
     const access = accessFor(channel);
     if (!access) return false;
     const sender = event.sender as WebContents;
     const frame = event.senderFrame as { url?: string } | undefined;
     if (!frame) return false;
+    const core = cores.forWebContents(sender);
+    if (!core) return false;
     if (access.kind === 'chrome') {
-      return sender === chromeWc && frame === (chromeWc.mainFrame as unknown) && originOf(frame.url ?? '') === trustedUiOrigin;
+      return sender === core.chromeView.webContents && frame === (sender.mainFrame as unknown) && originOf(frame.url ?? '') === trustedUiOrigin;
     }
     if (access.kind === 'overlay') {
       const o = core.overlay.webContents;
+      return !!o && sender === o && frame === (o.mainFrame as unknown) && originOf(frame.url ?? '') === trustedUiOrigin;
+    }
+    if (access.kind === 'panel') {
+      const o = core.panel.webContents;
       return !!o && sender === o && frame === (o.mainFrame as unknown) && originOf(frame.url ?? '') === trustedUiOrigin;
     }
     if (roleOf(sender) !== 'tab' || frame !== (sender.mainFrame as unknown)) return false;
@@ -50,74 +64,95 @@ export function registerIpcHandlers(core: BrowserCore, settings: SettingsStore, 
   const reg = new IpcRegistry(ipcMain as never, isTrustedSender, (msg, err) => {
     console.error(`[ipc] ${msg}`, err instanceof Error ? err.message : '');
   });
-  const t = core.tabs;
-  const { bookmarks, history, downloads, newtab } = services;
+  /** The window a call came from (authorisation already guaranteed it exists). */
+  const win = (e: IpcEventLike): BrowserCore => {
+    const core = cores.forWebContents(e.sender as WebContents);
+    if (!core) throw new IpcHandlerError('FORBIDDEN', 'Unknown window');
+    return core;
+  };
+  const { bookmarks } = services;
+  const { privacy } = services;
+  const notifySettingsPages = (what: 'shield' | 'permissions'): void => {
+    for (const c of cores.all()) c.tabs.sendToInternalPages(['settings'], 'data:changed', what);
+  };
+  const refreshAllTabs = (): void => {
+    for (const c of cores.all()) c.tabs.refresh();
+  };
 
   // ----- chrome UI -----
-  reg.handle('tabs:list', () => t.snapshot());
-  reg.handle('tabs:create', (r) => t.create({ ...(r.url !== undefined ? { url: r.url } : {}), activate: r.activate ?? true }));
-  reg.handle('tabs:close', (r) => t.close(r.tabId));
-  reg.handle('tabs:activate', (r) => {
-    core.overlay.close();
-    t.activate(r.tabId);
+  reg.handle('tabs:list', (_r, e) => win(e).tabs.snapshot());
+  reg.handle('tabs:create', (r, e) => win(e).tabs.create({ ...(r.url !== undefined ? { url: r.url } : {}), activate: r.activate ?? true }));
+  reg.handle('tabs:close', (r, e) => win(e).tabs.close(r.tabId));
+  reg.handle('tabs:activate', (r, e) => {
+    const c = win(e);
+    c.overlay.close();
+    c.tabs.activate(r.tabId);
   });
-  reg.handle('tabs:duplicate', (r) => t.duplicate(r.tabId));
-  reg.handle('tabs:pin', (r) => t.setPinned(r.tabId, r.pinned));
-  reg.handle('tabs:move', (r) => t.move(r.tabId, r.toIndex));
-  reg.handle('tabs:reopenClosed', () => t.reopenClosed());
-  reg.handle('nav:navigate', (r) => {
-    core.overlay.close();
-    t.navigate(r.tabId, r.input);
+  reg.handle('tabs:duplicate', (r, e) => win(e).tabs.duplicate(r.tabId));
+  reg.handle('tabs:pin', (r, e) => win(e).tabs.setPinned(r.tabId, r.pinned));
+  reg.handle('tabs:move', (r, e) => win(e).tabs.move(r.tabId, r.toIndex));
+  reg.handle('tabs:reopenClosed', (_r, e) => win(e).tabs.reopenClosed());
+  reg.handle('nav:navigate', (r, e) => {
+    const c = win(e);
+    c.overlay.close();
+    c.tabs.navigate(r.tabId, r.input);
     // Page view takes focus so keyboard goes to the page after Enter.
-    t.activeView()?.webContents.focus();
+    c.tabs.activeView()?.webContents.focus();
   });
-  reg.handle('nav:back', (r) => t.back(r.tabId));
-  reg.handle('nav:forward', (r) => t.forward(r.tabId));
-  reg.handle('nav:reload', (r) => t.reload(r.tabId));
-  reg.handle('nav:stop', (r) => t.stop(r.tabId));
-  reg.handle('zoom:in', (r) => t.zoomIn(r.tabId));
-  reg.handle('zoom:out', (r) => t.zoomOut(r.tabId));
-  reg.handle('zoom:reset', (r) => t.zoomReset(r.tabId));
-  reg.handle('find:start', (r) => {
-    t.find(r.tabId, r.text, {
+  reg.handle('nav:back', (r, e) => win(e).tabs.back(r.tabId));
+  reg.handle('nav:forward', (r, e) => win(e).tabs.forward(r.tabId));
+  reg.handle('nav:reload', (r, e) => win(e).tabs.reload(r.tabId));
+  reg.handle('nav:stop', (r, e) => win(e).tabs.stop(r.tabId));
+  reg.handle('zoom:in', (r, e) => win(e).tabs.zoomIn(r.tabId));
+  reg.handle('zoom:out', (r, e) => win(e).tabs.zoomOut(r.tabId));
+  reg.handle('zoom:reset', (r, e) => win(e).tabs.zoomReset(r.tabId));
+  reg.handle('find:start', (r, e) => {
+    win(e).tabs.find(r.tabId, r.text, {
       ...(r.forward !== undefined ? { forward: r.forward } : {}),
       ...(r.findNext !== undefined ? { findNext: r.findNext } : {}),
       ...(r.matchCase !== undefined ? { matchCase: r.matchCase } : {}),
     });
   });
-  reg.handle('find:stop', (r) => {
-    t.stopFind(r.tabId);
-    t.activeView()?.webContents.focus();
+  reg.handle('find:stop', (r, e) => {
+    const c = win(e);
+    c.tabs.stopFind(r.tabId);
+    c.tabs.activeView()?.webContents.focus();
   });
-  reg.handle('layout:setInsets', (r) => core.setTopInset(r.top));
-  reg.handle('window:toggleFullscreen', () => core.toggleFullscreen());
-  reg.handle('menu:openApp', (r) => core.openAppMenu(r.x, r.y));
-  reg.handle('menu:openTab', (r) => {
-    if (!t.getTab(r.tabId)) throw new IpcHandlerError('NOT_FOUND', 'Tab not found');
-    core.openTabMenu(r.tabId, r.x, r.y);
+  reg.handle('layout:setInsets', (r, e) => win(e).setTopInset(r.top));
+  reg.handle('window:toggleFullscreen', (_r, e) => win(e).toggleFullscreen());
+  reg.handle('menu:openApp', (r, e) => win(e).openAppMenu(r.x, r.y));
+  reg.handle('menu:openTab', (r, e) => {
+    const c = win(e);
+    if (!c.tabs.getTab(r.tabId)) throw new IpcHandlerError('NOT_FOUND', 'Tab not found');
+    c.openTabMenu(r.tabId, r.x, r.y);
   });
   reg.handle('settings:get', () => settings.get());
-  reg.handle('app:openPage', (r) => t.openInternal(r.page));
-  reg.handle('bookmarks:toggleCurrent', (r) => {
-    if (!t.getTab(r.tabId)) throw new IpcHandlerError('NOT_FOUND', 'Tab not found');
-    return core.toggleBookmark(r.tabId);
+  reg.handle('app:openPage', (r, e) => (r.page === 'settings' ? win(e).tabs.openInternal('settings', '/privacy') : win(e).tabs.openInternal(r.page)));
+  reg.handle('bookmarks:toggleCurrent', (r, e) => {
+    const c = win(e);
+    if (!c.tabs.getTab(r.tabId)) throw new IpcHandlerError('NOT_FOUND', 'Tab not found');
+    return c.toggleBookmark(r.tabId);
   });
-  reg.handle('suggest:query', (r) => core.overlay.query(r.text, r.anchor));
-  reg.handle('suggest:move', (r) => core.overlay.move(r.delta));
-  reg.handle('suggest:accept', () => core.overlay.accept());
-  reg.handle('suggest:close', () => core.overlay.close());
-  reg.handle('downloads:summary', () => downloads.summary());
+  reg.handle('suggest:query', (r, e) => win(e).overlay.query(r.text, r.anchor));
+  reg.handle('suggest:move', (r, e) => win(e).overlay.move(r.delta));
+  reg.handle('suggest:accept', (_r, e) => win(e).overlay.accept());
+  reg.handle('suggest:close', (_r, e) => win(e).overlay.close());
+  reg.handle('downloads:summary', (_r, e) => win(e).services.downloads.summary());
+  reg.handle('shield:togglePopup', (r, e) => win(e).toggleShieldPopup(r.x, r.y));
 
   // ----- suggestion overlay -----
-  reg.handle('suggest:choose', (r) => core.overlay.choose(r.index));
+  reg.handle('suggest:choose', (r, e) => win(e).overlay.choose(r.index));
 
-  // ----- history page -----
-  reg.handle('history:search', (r) => history.search(r));
-  reg.handle('history:delete', (r) => {
-    history.delete(r.id);
+  // ----- shield popup / permission prompt -----
+  reg.handle('panel:action', (r, e) => win(e).handlePanelAction(r));
+
+  // ----- history page (a private window shows no history and cannot change it) -----
+  reg.handle('history:search', (r, e) => (win(e).incognito ? { entries: [], hasMore: false } : services.history.search(r)));
+  reg.handle('history:delete', (r, e) => {
+    if (!win(e).incognito) services.history.delete(r.id);
   });
-  reg.handle('history:clear', (r) => {
-    history.clear(r.range);
+  reg.handle('history:clear', (r, e) => {
+    if (!win(e).incognito) services.history.clear(r.range);
   });
 
   // ----- bookmarks page -----
@@ -136,34 +171,38 @@ export function registerIpcHandlers(core: BrowserCore, settings: SettingsStore, 
   reg.handle('bookmarks:renameFolder', (r) => bookmarks.renameFolder(r.id, r.name));
   reg.handle('bookmarks:moveFolder', (r) => bookmarks.moveFolder(r.id, r.parentId));
   reg.handle('bookmarks:removeFolder', (r) => bookmarks.removeFolder(r.id));
-  reg.handle('bookmarks:import', (r) => importBookmarks(core.window, bookmarks, r.format));
-  reg.handle('bookmarks:export', (r) => exportBookmarks(core.window, bookmarks, r.format));
+  reg.handle('bookmarks:import', (r, e) => importBookmarks(win(e).window, bookmarks, r.format));
+  reg.handle('bookmarks:export', (r, e) => exportBookmarks(win(e).window, bookmarks, r.format));
 
-  // ----- downloads page -----
-  reg.handle('downloads:list', () => {
-    downloads.markSeen();
-    return downloads.list();
+  // ----- downloads page (each window sees its own list: a private window's downloads stay in that window) -----
+  reg.handle('downloads:list', (_r, e) => {
+    const d = win(e).services.downloads;
+    d.markSeen();
+    return d.list();
   });
-  reg.handle('downloads:pause', (r) => downloads.pause(r.id));
-  reg.handle('downloads:resume', (r) => downloads.resume(r.id));
-  reg.handle('downloads:cancel', (r) => downloads.cancel(r.id));
-  reg.handle('downloads:remove', (r) => downloads.remove(r.id));
-  reg.handle('downloads:open', (r) => downloads.openFile(r.id));
-  reg.handle('downloads:showInFolder', (r) => downloads.showInFolder(r.id));
-  reg.handle('downloads:clearFinished', () => downloads.clearFinished());
+  reg.handle('downloads:pause', (r, e) => win(e).services.downloads.pause(r.id));
+  reg.handle('downloads:resume', (r, e) => win(e).services.downloads.resume(r.id));
+  reg.handle('downloads:cancel', (r, e) => win(e).services.downloads.cancel(r.id));
+  reg.handle('downloads:remove', (r, e) => win(e).services.downloads.remove(r.id));
+  reg.handle('downloads:open', (r, e) => win(e).services.downloads.openFile(r.id));
+  reg.handle('downloads:showInFolder', (r, e) => win(e).services.downloads.showInFolder(r.id));
+  reg.handle('downloads:clearFinished', (_r, e) => win(e).services.downloads.clearFinished());
 
   // ----- new tab page -----
-  reg.handle('newtab:get', () => newtab.getData());
-  reg.handle('newtab:navigate', (r, event) => {
-    const tabId = t.tabIdForWebContents(event.sender as WebContents);
+  reg.handle('newtab:get', (_r, e) => services.newtab.getData({ privateMode: win(e).incognito }));
+  reg.handle('newtab:navigate', (r, e) => {
+    const c = win(e);
+    const tabId = c.tabs.tabIdForWebContents(e.sender as WebContents);
     if (!tabId) throw new IpcHandlerError('NOT_FOUND', 'Tab not found');
-    t.navigate(tabId, r.input);
+    c.tabs.navigate(tabId, r.input);
   });
+  const newtab = services.newtab;
   reg.handle('newtab:addSite', (r) => newtab.addSite(r));
   reg.handle('newtab:updateSite', (r) => newtab.updateSite(r.id, { title: r.title, url: r.url }));
   reg.handle('newtab:removeSite', (r) => newtab.removeSite(r.id));
-  reg.handle('newtab:chooseBackground', async () => {
-    const picked = await dialog.showOpenDialog(core.window, {
+  reg.handle('newtab:chooseBackground', async (_r, e) => {
+    const c = win(e);
+    const picked = await dialog.showOpenDialog(c.window, {
       title: 'Choose a background image',
       properties: ['openFile'],
       filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
@@ -171,12 +210,106 @@ export function registerIpcHandlers(core: BrowserCore, settings: SettingsStore, 
     const file = picked.filePaths[0];
     if (picked.canceled || !file) return { changed: false };
     newtab.setBackgroundFrom(file);
-    t.sendToInternalPages(['newtab'], 'data:changed', 'newtab');
+    for (const w of cores.all()) w.tabs.sendToInternalPages(['newtab'], 'data:changed', 'newtab');
     return { changed: true };
   });
   reg.handle('newtab:clearBackground', () => {
     newtab.clearBackground();
-    t.sendToInternalPages(['newtab'], 'data:changed', 'newtab');
+    for (const w of cores.all()) w.tabs.sendToInternalPages(['newtab'], 'data:changed', 'newtab');
+  });
+
+  // ----- settings: DevShield -----
+  const shieldDto = (): ShieldSettingsDto => {
+    const since = Date.now() - 7 * 86_400_000;
+    const sum = (cat: string): number => services.repos.shield.summarySince(since).find((r) => r.category === cat)?.count ?? 0;
+    return {
+      enabled: privacy.shieldSettings.globalEnabled(),
+      customRules: services.repos.shield.getGlobal().customRules,
+      lists: privacy.lists.dtos(),
+      allowlist: privacy.shieldSettings.allowlist(),
+      activeRules: privacy.matcher.activeRules,
+      updating: privacy.lists.isUpdating(),
+      blockedLast7Days: { ads: sum('ad'), trackers: sum('tracker'), other: sum('malicious') + sum('custom'), total: 0 },
+    };
+  };
+  reg.handle('shield:getSettings', () => {
+    privacy.recorder.flush();
+    const d = shieldDto();
+    d.blockedLast7Days.total = d.blockedLast7Days.ads + d.blockedLast7Days.trackers + d.blockedLast7Days.other;
+    return d;
+  });
+  reg.handle('shield:setEnabled', (r) => {
+    privacy.shieldSettings.setGlobalEnabled(r.enabled);
+    refreshAllTabs();
+    notifySettingsPages('shield');
+  });
+  reg.handle('shield:setListEnabled', (r) => {
+    privacy.lists.setEnabled(r.id, r.enabled);
+    notifySettingsPages('shield');
+  });
+  reg.handle('shield:addList', async (r) => {
+    const { list, update } = await privacy.lists.addCustom(r.url, r.name);
+    notifySettingsPages('shield');
+    return { list, error: update.outcome === 'failed' ? (update.error ?? 'The list could not be loaded') : null };
+  });
+  reg.handle('shield:removeList', async (r) => {
+    await privacy.lists.removeCustom(r.id);
+    notifySettingsPages('shield');
+  });
+  reg.handle('shield:rollbackList', async (r) => {
+    await privacy.lists.rollback(r.id);
+    notifySettingsPages('shield');
+  });
+  reg.handle('shield:updateNow', async () => {
+    const res = await privacy.lists.updateAll();
+    notifySettingsPages('shield');
+    return res;
+  });
+  reg.handle('shield:setCustomRules', (r) => {
+    const { rules, invalid } = privacy.lists.setCustomRules(r.text);
+    notifySettingsPages('shield');
+    return { rules, invalid };
+  });
+  reg.handle('shield:removeAllowlisted', (r) => {
+    privacy.shieldSettings.setSiteEnabled(r.host, true);
+    refreshAllTabs();
+    notifySettingsPages('shield');
+  });
+
+  // ----- settings: privacy -----
+  const privacyDto = (): PrivacySettingsDto => ({
+    sendGpc: services.settings.get('privacy.send_gpc'),
+    askDownloadLocation: services.settings.get('downloads.ask_where'),
+  });
+  reg.handle('privacy:get', () => privacyDto());
+  reg.handle('privacy:set', (r) => {
+    if (r.sendGpc !== undefined) services.settings.set('privacy.send_gpc', r.sendGpc);
+    if (r.askDownloadLocation !== undefined) services.settings.set('downloads.ask_where', r.askDownloadLocation);
+    return privacyDto();
+  });
+  reg.handle('privacy:clearData', async (r) => {
+    const out = await clearData.clear(r);
+    for (const c of cores.all()) c.tabs.sendToInternalPages(['history', 'downloads', 'newtab'], 'data:changed', 'history');
+    return out;
+  });
+
+  // ----- settings: site permissions (persistent decisions only; private windows keep theirs in memory) -----
+  reg.handle('permissions:list', () => privacy.permissions.list());
+  reg.handle('permissions:revoke', (r) => {
+    const origin = exactOrigin(r.origin);
+    if (!origin) throw new IpcHandlerError('INVALID_ARGUMENT', 'Not a valid website address');
+    privacy.permissions.revoke(origin, r.permission);
+    notifySettingsPages('permissions');
+  });
+  reg.handle('permissions:revokeOrigin', (r) => {
+    const origin = exactOrigin(r.origin);
+    if (!origin) throw new IpcHandlerError('INVALID_ARGUMENT', 'Not a valid website address');
+    privacy.permissions.revokeOrigin(origin);
+    notifySettingsPages('permissions');
+  });
+  reg.handle('permissions:clearAll', () => {
+    privacy.permissions.clearAll();
+    notifySettingsPages('permissions');
   });
   return reg;
 }

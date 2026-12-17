@@ -1,0 +1,10 @@
+! Title: hostile fixture: invalid and dangerous-looking lines must be tolerated
+||fine.fixture.test^
+bad$$$rule$
+||x.fixture.test^$no-such-option
+/(a+)+$/
+/(.*)*foo/
+||this-one-is-fine.fixture.test^
+example.com##+js(abort-on-property-read, alert)
+javascript:alert(1)
+<script>alert(1)</script>

@@ -50,6 +50,7 @@ const api: DevBrowserApi = {
     close: () => call('suggest:close'),
   },
   downloads: { summary: () => call('downloads:summary') },
+  shield: { togglePopup: (x, y) => call('shield:togglePopup', { x: Math.round(x), y: Math.round(y) }) },
   on<E extends keyof EventPayloads>(event: E, callback: (payload: EventPayloads[E]) => void): () => void {
     return subscribe(eventChannelSet, event, callback);
   },

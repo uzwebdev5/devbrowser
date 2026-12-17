@@ -262,33 +262,64 @@ fetch (main, https only, size and time limits) -> verify content-type/size -> pa
 
 ### Approved decisions
 
-Phase 1A items; APPROVED by owner on 2026-12-17 (numbering kept from the original review list).
+Phase 1A and Phase 1B items; all APPROVED by owner on 2026-12-17 (numbering kept from the original review list).
 
 1. **App menu and tab context menu are native `Menu.popup()` menus**, not HTML. The overlay view (section 2) is not built yet, and an HTML dropdown would render under the page view. Native menus draw above everything and carry the theme / search-engine radio items. The overlay view now exists (Phase 1B, address-bar suggestions) but the menus stay native. **(APPROVED by owner on 2026-12-17)**
+
 2. **Closing the last tab opens a fresh New Tab instead of closing the window/app.** Avoids accidental data loss; Chrome-style "close window" can be added with the session-restore work. **(APPROVED by owner on 2026-12-17)**
+
 3. **Bare domains typed in the address bar get `https://`** (localhost, IPs, `.local` get `http://`). No HTTP fallback yet; that belongs with the Phase 2 HTTPS-upgrade policy. **(APPROVED by owner on 2026-12-17)**
+
 4. **Settings (theme, search engine) persist in `userData/settings.json`** behind a `SettingsStore` interface until the SQLite `SettingsService` exists. Done in Phase 1B: theme is `browser_settings.ui.theme`, the engine is `search_engines.is_default`, with a one-time import of the old file. **(APPROVED by owner on 2026-12-17)**
+
 5. **Chrome UI CSP allows `img-src https: http: data:`** because tab favicons are remote images until the `devbrowser://favicon/` cache protocol is built. Scripts remain `'self'` only; `connect-src 'none'` in production. **(APPROVED by owner on 2026-12-17)**
+
 6. **Only the `fullscreen` permission is granted** (http/https requesters); every other permission, device access and display capture is denied. Needed for HTML5 video fullscreen; the full permission manager is Phase 2. **(APPROVED by owner on 2026-12-17)**
+
 7. **Pinned tabs ask for confirmation when closed via Ctrl+W or the context menu**; the tab's own close button is hidden on pinned tabs. **(APPROVED by owner on 2026-12-17)**
+
 8. **Popup rate limit**: at most 5 page-opened tabs per 3 seconds across the window; excess `window.open` calls are silently denied (no blocked-popup badge yet; Phase 2). **(APPROVED by owner on 2026-12-17)**
+
 9. **Extra shortcuts beyond SPEC section 4**: F5 (reload), F11 (fullscreen), Alt+Left/Right (back/forward). Ctrl+D/H/J (and Ctrl+Shift+O for bookmarks) are registered since Phase 1B; Shift+N stays unregistered until incognito exists. **(APPROVED by owner on 2026-12-17)**
+
+10. **Duplicate tab copies the URL only**, not session history (`navigationHistory.restore` not used yet). **(APPROVED by owner on 2026-12-17)**
+
 11. **Window title bar** uses `titleBarStyle: 'hidden'` + `titleBarOverlay` (native min/max/close). Verified rendering under Xvfb on Linux only; must be checked on Windows 10/11 (DPI, snap layouts). **(APPROVED by owner on 2026-12-17)**
+
+12. **`workspaces` table is created and seeded (five rows, as in DATABASE.md 2.2) in migration 0001**, with no workspace UI, so the foreign keys of `tabs`, `bookmarks`, `history`, `downloads` are real from day one and Phase 3 needs no table rebuild. Everything uses the default workspace `ws-personal`; bookmarks are shared (`workspace_id` NULL). **(APPROVED by owner on 2026-12-17)**
+
+13. **FTS5 is not used.** Bookmark/history search is `LIKE` over indexed columns (escaped wildcards). FTS5 is available in the bundled SQLite and can be added by a later migration if history gets large. **(APPROVED by owner on 2026-12-17)**
+
+14. **Internal pages (`devbrowser://newtab|history|bookmarks|downloads`) are React entries served by the `devbrowser` protocol of the browsing session**, with their own CSP (scripts from self only, no network). Tab views get a preload (`pages.js`) that exposes `window.devbrowserPage` ONLY when the top document is one of those four pages. Main authorises every page IPC call by channel: sender must be a tab's top frame whose URL host is in that channel's host list (`PAGE_CHANNEL_HOSTS`). In `npm run dev` these pages are served from `out/renderer`, so run `npm run build` once first. **(APPROVED by owner on 2026-12-17)**
+
+15. **Address-bar suggestions use a small overlay `WebContentsView`** (sized to the popup, not the window). The text field keeps focus in the chrome view; Up/Down/Enter/Escape go through IPC (`suggest:move/accept/close`), mouse selection through the overlay (`mousedown`). The popup closes 200 ms after the field loses focus. Suggestions are local only (history + bookmarks + the chosen search engine); remote search suggestions remain off (D6). **(APPROVED by owner on 2026-12-17)**
+
+16. **Downloads save straight into `app.getPath('downloads')`** (sanitised name, collision suffix, no Save As prompt). Pause/resume work for live downloads that report `canResume()`; downloads interrupted by a restart become `interrupted` and cannot be resumed (`createInterruptedDownload` not implemented). Open/show-in-folder take only a download id; the stored path must lie inside the downloads folder, and executable/script types need an explicit confirmation to open. Non-persistent (incognito) sessions download but leave no database row. **(APPROVED by owner on 2026-12-17)**
+
+17. **Session restore defaults to `startup.mode = continue`** (restore the previous tabs on every start, also after a crash); the app-menu "On startup" switch selects `newtab`, which asks before restoring after an unclean exit. Only the active restored tab loads at startup, others load when first shown. The snapshot is rewritten 2 s after changes and on window close (single transaction). The recently-closed stack stays in memory only (`tabs.state='closed'` is unused). **(APPROVED by owner on 2026-12-17)**
+
+18. **History records one row per committed main-frame navigation** (including same-document navigations to a different URL; fragment-only changes and failed loads are skipped), http(s) only, with fragments and credentials stripped. Non-persistent partitions are never recorded (explicit guard in `HistoryService`, `SessionService`, `DownloadService`). **(APPROVED by owner on 2026-12-17)**
+
+19. **New Tab content**: speed dial (max 12) and the background reference are stored as JSON values in `browser_settings` (`newtab.speed_dial`, `newtab.background`), not in new tables. Site tiles are colour letter tiles (no remote favicon requests from internal pages). The background is chosen with a native dialog, validated by magic bytes (PNG/JPEG/WebP/GIF, max 12 MB), copied to `userData/newtab/background-<ts>.<ext>` and served only under that generated name. **(APPROVED by owner on 2026-12-17)**
+
+20. **Bookmark import/export** supports DevBrowser JSON and Netscape HTML (Chrome/Firefox/Edge). Import is one transaction, merges same-named folders, skips URLs already present in the target folder, and drops non-http(s) links. Ctrl+D toggles (removes every bookmark of that URL). **(APPROVED by owner on 2026-12-17)**
+
+21. **better-sqlite3 13.2.0 is N-API and has no prebuilt binaries**: `npm install` compiles it from source with node-gyp on every platform (Windows needs Visual Studio Build Tools with the "Desktop development with C++" workload). Because the result is N-API, one compiled binary loads in both plain Node (Vitest) and Electron. `npm install` then runs `scripts/postinstall.mjs` (non-fatal `electron-rebuild`, then a load check); `npm run rebuild` forces an Electron rebuild. **(APPROVED by owner on 2026-12-17)**
+
+22. **`DEVBROWSER_TEST=1` is ignored in packaged builds** (supervisor request): the sandbox is skipped only when `!app.isPackaged`. **(APPROVED by owner on 2026-12-17)**
 
 ### Decisions pending owner review
 
-Made where the approved docs were silent; each is the most conservative option and easy to reverse.
+Made where the approved docs were silent; each is the most conservative option and easy to reverse. Phase 2 (privacy) items are numbered from 23.
 
-10. **Duplicate tab copies the URL only**, not session history (`navigationHistory.restore` not used yet).
-
-12. **`workspaces` table is created and seeded (five rows, as in DATABASE.md 2.2) in migration 0001**, with no workspace UI, so the foreign keys of `tabs`, `bookmarks`, `history`, `downloads` are real from day one and Phase 3 needs no table rebuild. Everything uses the default workspace `ws-personal`; bookmarks are shared (`workspace_id` NULL).
-13. **FTS5 is not used.** Bookmark/history search is `LIKE` over indexed columns (escaped wildcards). FTS5 is available in the bundled SQLite and can be added by a later migration if history gets large.
-14. **Internal pages (`devbrowser://newtab|history|bookmarks|downloads`) are React entries served by the `devbrowser` protocol of the browsing session**, with their own CSP (scripts from self only, no network). Tab views get a preload (`pages.js`) that exposes `window.devbrowserPage` ONLY when the top document is one of those four pages. Main authorises every page IPC call by channel: sender must be a tab's top frame whose URL host is in that channel's host list (`PAGE_CHANNEL_HOSTS`). In `npm run dev` these pages are served from `out/renderer`, so run `npm run build` once first.
-15. **Address-bar suggestions use a small overlay `WebContentsView`** (sized to the popup, not the window). The text field keeps focus in the chrome view; Up/Down/Enter/Escape go through IPC (`suggest:move/accept/close`), mouse selection through the overlay (`mousedown`). The popup closes 200 ms after the field loses focus. Suggestions are local only (history + bookmarks + the chosen search engine); remote search suggestions remain off (D6).
-16. **Downloads save straight into `app.getPath('downloads')`** (sanitised name, collision suffix, no Save As prompt). Pause/resume work for live downloads that report `canResume()`; downloads interrupted by a restart become `interrupted` and cannot be resumed (`createInterruptedDownload` not implemented). Open/show-in-folder take only a download id; the stored path must lie inside the downloads folder, and executable/script types need an explicit confirmation to open. Non-persistent (incognito) sessions download but leave no database row.
-17. **Session restore defaults to `startup.mode = continue`** (restore the previous tabs on every start, also after a crash); the app-menu "On startup" switch selects `newtab`, which asks before restoring after an unclean exit. Only the active restored tab loads at startup, others load when first shown. The snapshot is rewritten 2 s after changes and on window close (single transaction). The recently-closed stack stays in memory only (`tabs.state='closed'` is unused).
-18. **History records one row per committed main-frame navigation** (including same-document navigations to a different URL; fragment-only changes and failed loads are skipped), http(s) only, with fragments and credentials stripped. Non-persistent partitions are never recorded (explicit guard in `HistoryService`, `SessionService`, `DownloadService`).
-19. **New Tab content**: speed dial (max 12) and the background reference are stored as JSON values in `browser_settings` (`newtab.speed_dial`, `newtab.background`), not in new tables. Site tiles are colour letter tiles (no remote favicon requests from internal pages). The background is chosen with a native dialog, validated by magic bytes (PNG/JPEG/WebP/GIF, max 12 MB), copied to `userData/newtab/background-<ts>.<ext>` and served only under that generated name.
-20. **Bookmark import/export** supports DevBrowser JSON and Netscape HTML (Chrome/Firefox/Edge). Import is one transaction, merges same-named folders, skips URLs already present in the target folder, and drops non-http(s) links. Ctrl+D toggles (removes every bookmark of that URL).
-21. **better-sqlite3 13.2.0 is N-API and has no prebuilt binaries**: `npm install` compiles it from source with node-gyp on every platform (Windows needs Visual Studio Build Tools with the "Desktop development with C++" workload). Because the result is N-API, one compiled binary loads in both plain Node (Vitest) and Electron. `npm install` then runs `scripts/postinstall.mjs` (non-fatal `electron-rebuild`, then a load check); `npm run rebuild` forces an Electron rebuild.
-22. **`DEVBROWSER_TEST=1` is ignored in packaged builds** (supervisor request): the sandbox is skipped only when `!app.isPackaged`.
+23. **List sources and licensing.** The seed rows point at the public list URLs (EasyList, EasyPrivacy, uBlock "Badware risks"; the last URL was not verifiable from the container). Lists are downloaded at runtime on the user's machine and not bundled, because EasyList/EasyPrivacy licensing (GPLv3 / CC BY-SA) needs owner review before redistribution.
+24. **Statistics as aggregates.** `blocked_requests` stores hourly aggregates and `shield_settings` has fewer columns than DATABASE.md 2.11/2.12; `filter_lists` gained `category`, `position` and a `pending` status.
+25. **GPC and DNT default on.** Sent as headers only; `navigator.globalPrivacyControl` is not exposed.
+26. **No third-party cookie blocking.** Electron has no reliable switch; the settings page says "not available". Cookie and cache clearing ignore the time range.
+27. **Engine parsing on the main thread.** No worker yet; revisit if large lists cause jank.
+28. **Permission rules.** Sub-frame requests are only honoured when same-origin with the top page; pop-ups are allowed within a 3 s user-gesture window (default) or when the site is allowed; `navigator.permissions.query` reports "denied" for ask-style kinds (synchronous check handler).
+29. **Incognito sharing.** Bookmarks and search suggestions are shared with the normal profile; the history page is empty in incognito; the emptied partition object stays in memory until exit because Electron cannot destroy sessions.
+30. **Allowlist matching** is by exact hostname, and main-frame navigations are never blocked.
+31. **Ask-where downloads.** A path chosen in the Save As dialog is trusted only in memory for that run; after a restart, open / show-in-folder refuses paths outside the Downloads folder.
+32. **Test-only fetch map.** `DEVBROWSER_TEST_LISTS` maps list URLs to local files, honoured only for unpackaged runs with `DEVBROWSER_TEST=1`.
+33. **Tab state fix.** The tab manager now emits the decorated snapshot, which fixes a latent bug where pushed tab state always had `bookmarked: false`.

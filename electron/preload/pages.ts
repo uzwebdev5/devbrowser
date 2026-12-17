@@ -5,7 +5,7 @@ import { call, subscribe } from './call';
 
 /**
  * Preload of every tab view. Tabs show untrusted web content, so NOTHING is exposed unless this document is one
- * of our own internal pages (devbrowser://history|bookmarks|downloads|newtab, top frame). Main additionally
+ * of our own internal pages (devbrowser://history|bookmarks|downloads|newtab|settings, top frame). Main additionally
  * checks the sender's URL host against the per-channel host allowlist on every call.
  */
 // The preload tsconfig has no DOM lib; these are the only two browser globals used.
@@ -57,6 +57,28 @@ if (isInternalPage) {
       removeSite: (id) => call('newtab:removeSite', { id }),
       chooseBackground: () => call('newtab:chooseBackground'),
       clearBackground: () => call('newtab:clearBackground'),
+    },
+    shield: {
+      getSettings: () => call('shield:getSettings'),
+      setEnabled: (enabled) => call('shield:setEnabled', { enabled }),
+      setListEnabled: (id, enabled) => call('shield:setListEnabled', { id, enabled }),
+      addList: (url, name) => call('shield:addList', { url, ...(name !== undefined ? { name } : {}) }),
+      removeList: (id) => call('shield:removeList', { id }),
+      rollbackList: (id) => call('shield:rollbackList', { id }),
+      updateNow: () => call('shield:updateNow'),
+      setCustomRules: (text) => call('shield:setCustomRules', { text }),
+      removeAllowlisted: (host) => call('shield:removeAllowlisted', { host }),
+    },
+    privacy: {
+      get: () => call('privacy:get'),
+      set: (patch) => call('privacy:set', patch),
+      clearData: (req) => call('privacy:clearData', req),
+    },
+    permissions: {
+      list: () => call('permissions:list'),
+      revoke: (origin, permission) => call('permissions:revoke', { origin, permission }),
+      revokeOrigin: (origin) => call('permissions:revokeOrigin', { origin }),
+      clearAll: () => call('permissions:clearAll'),
     },
     on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void {
       return subscribe(pageEventChannelSet, event, callback);

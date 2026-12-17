@@ -35,6 +35,18 @@ export interface TabHost {
   /** Records a history visit; returns the visit id (null if the guard or URL policy skipped it). */
   recordVisit(partition: string, url: string, transition: HistoryTransition): string | null;
   updateVisitTitle(visitId: string, title: string): void;
+  /** DevShield counters and status for a tab's page. */
+  shieldInfo(wcId: number, url: string): { blocked: number; on: boolean };
+  /** Reload / explicit reset of the tab's blocked counters. */
+  resetShield(wcId: number): void;
+  /** Pop-up decision for a window.open from the tab (user-gesture rule + per-site setting). */
+  popupDecision(tabId: string, openerUrl: string): 'allow' | 'block';
+  /** The user clicked or typed in a tab (transient user activation for the pop-up gate). */
+  userGesture(tabId: string): void;
+  /** The user clicked into page content: transient popups (shield panel) close. */
+  pageInteraction(): void;
+  /** A tab's page is gone or committed a new document: pending permission prompts of `wcId` are denied. */
+  pageGone(wcId: number, destroyed: boolean): void;
 }
 
 interface Runtime {
@@ -82,7 +94,28 @@ export class TabManager {
   // ---------- queries ----------
   snapshot(): TabsSnapshot {
     const snap = this.state.snapshot();
-    return { ...snap, tabs: snap.tabs.map((t) => ({ ...t, bookmarked: this.host.isBookmarked(t.url) })) };
+    return {
+      ...snap,
+      tabs: snap.tabs.map((t) => {
+        const wc = this.runtimes.get(t.id)?.view.webContents;
+        const shield = wc && !wc.isDestroyed() ? this.host.shieldInfo(wc.id, t.url) : { blocked: 0, on: true };
+        return { ...t, bookmarked: this.host.isBookmarked(t.url), blocked: shield.blocked, shieldOn: shield.on };
+      }),
+    };
+  }
+
+  /** webContents id of a tab's view (DevShield and permission prompts are keyed by it). */
+  webContentsIdOf(id: string): number | null {
+    const wc = this.runtimes.get(id)?.view.webContents;
+    return wc && !wc.isDestroyed() ? wc.id : null;
+  }
+
+  /** Records a blocked pop-up on the tab (shown in the shield popup). */
+  notePopupBlocked(id: string): void {
+    const cur = this.state.get(id);
+    if (!cur) return;
+    this.state.update(id, { popupsBlocked: cur.popupsBlocked + 1 });
+    this.scheduleEmit();
   }
 
   /** Re-emits the tab list (e.g. bookmark star changed). */
@@ -92,6 +125,11 @@ export class TabManager {
 
   tabIdForWebContents(wc: WebContents): string | null {
     for (const [id, rt] of this.runtimes) if (rt.view.webContents === wc) return id;
+    return null;
+  }
+
+  tabIdForWebContentsId(wcId: number): string | null {
+    for (const [id, rt] of this.runtimes) if (!rt.view.webContents.isDestroyed() && rt.view.webContents.id === wcId) return id;
     return null;
   }
 
@@ -207,6 +245,7 @@ export class TabManager {
     }
     const wc = rt.view.webContents;
     if (!wc.isDestroyed()) {
+      this.host.pageGone(wc.id, true);
       wc.removeAllListeners();
       wc.close();
     }
@@ -271,10 +310,15 @@ export class TabManager {
   }
 
   /** Opens devbrowser://<page> in a tab: focuses an existing one, otherwise creates it. */
-  openInternal(page: 'newtab' | 'history' | 'bookmarks' | 'downloads'): void {
-    const url = `devbrowser://${page}`;
+  openInternal(page: 'newtab' | 'history' | 'bookmarks' | 'downloads' | 'settings', path = ''): void {
+    const url = `devbrowser://${page}${path}`;
     if (page !== 'newtab') {
-      const existing = this.state.snapshot().tabs.find((t) => t.url === url || t.url === `${url}/`);
+      const existing = this.state.snapshot().tabs.find((t) => t.url === url || t.url === `${url}/` || (page === 'settings' && t.url.startsWith('devbrowser://settings')));
+      if (existing && page === 'settings' && existing.url !== url) {
+        this.navigate(existing.id, url);
+        this.activate(existing.id);
+        return;
+      }
       if (existing) {
         this.activate(existing.id);
         return;
@@ -347,6 +391,7 @@ export class TabManager {
 
   reload(id: string): void {
     const wc = this.wc(id);
+    this.host.resetShield(wc.id);
     const rt = this.runtimes.get(id);
     if (rt) {
       if (rt.pendingUrl) {
@@ -482,7 +527,9 @@ export class TabManager {
     });
     wc.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) {
-        this.state.update(id, { faviconUrl: null });
+        this.state.update(id, { faviconUrl: null, popupsBlocked: 0 });
+        // A new document replaces the one a permission prompt was about.
+        this.host.pageGone(wc.id, false);
       }
     });
     // History: one visit per committed main-frame navigation. The guard against incognito partitions lives in
@@ -533,7 +580,14 @@ export class TabManager {
     wc.on('leave-html-full-screen', () => {
       if (this.state.active === id) this.host.setHtmlFullscreen(false);
     });
+    wc.on('before-mouse-event', (_e, mouse) => {
+      if (mouse.type === 'mouseDown') {
+        this.host.userGesture(id);
+        this.host.pageInteraction();
+      }
+    });
     wc.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown') this.host.userGesture(id);
       const cmd = matchShortcut(input);
       if (cmd) {
         event.preventDefault();
@@ -542,6 +596,11 @@ export class TabManager {
     });
     wc.setWindowOpenHandler((details) => {
       // Never create native windows from page content. Allowed http(s) opens become managed tabs.
+      // Order: scheme policy, pop-up permission (user gesture / per-site setting), then the rate limiter.
+      if (isAllowedPageNavigation(details.url) && this.host.popupDecision(id, wc.getURL()) === 'block') {
+        queueMicrotask(() => this.notePopupBlocked(id));
+        return { action: 'deny' };
+      }
       if (isAllowedPageNavigation(details.url) && this.allowPopup()) {
         const background = details.disposition === 'background-tab';
         queueMicrotask(() => {
@@ -566,7 +625,7 @@ export class TabManager {
     this.emitScheduled = true;
     setTimeout(() => {
       this.emitScheduled = false;
-      this.host.emitTabs(this.state.snapshot());
+      this.host.emitTabs(this.snapshot());
     }, 16);
   }
 }

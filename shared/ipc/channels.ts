@@ -35,10 +35,14 @@ export const CHROME_INVOKE_CHANNELS = [
   'suggest:accept',
   'suggest:close',
   'downloads:summary',
+  'shield:togglePopup',
 ] as const;
 
 /** Calls the address-bar suggestion overlay may make. */
 export const OVERLAY_INVOKE_CHANNELS = ['suggest:choose'] as const;
+
+/** Calls the shield popup / permission prompt panel may make. */
+export const PANEL_INVOKE_CHANNELS = ['panel:action'] as const;
 
 /** Internal pages (devbrowser://<host>); each channel is bound to the hosts that may call it. */
 export const PAGE_CHANNEL_HOSTS = {
@@ -71,17 +75,34 @@ export const PAGE_CHANNEL_HOSTS = {
   'newtab:removeSite': ['newtab'],
   'newtab:chooseBackground': ['newtab'],
   'newtab:clearBackground': ['newtab'],
+  'shield:getSettings': ['settings'],
+  'shield:setEnabled': ['settings'],
+  'shield:setListEnabled': ['settings'],
+  'shield:addList': ['settings'],
+  'shield:removeList': ['settings'],
+  'shield:rollbackList': ['settings'],
+  'shield:updateNow': ['settings'],
+  'shield:setCustomRules': ['settings'],
+  'shield:removeAllowlisted': ['settings'],
+  'privacy:get': ['settings'],
+  'privacy:set': ['settings'],
+  'privacy:clearData': ['settings'],
+  'permissions:list': ['settings'],
+  'permissions:revoke': ['settings'],
+  'permissions:revokeOrigin': ['settings'],
+  'permissions:clearAll': ['settings'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type PageInvokeChannel = keyof typeof PAGE_CHANNEL_HOSTS;
 export const PAGE_INVOKE_CHANNELS = Object.keys(PAGE_CHANNEL_HOSTS) as PageInvokeChannel[];
-export const PAGE_HOSTS = ['history', 'bookmarks', 'downloads', 'newtab'] as const;
+export const PAGE_HOSTS = ['history', 'bookmarks', 'downloads', 'newtab', 'settings'] as const;
 export type PageHost = (typeof PAGE_HOSTS)[number];
 
-export const INVOKE_CHANNELS = [...CHROME_INVOKE_CHANNELS, ...OVERLAY_INVOKE_CHANNELS, ...PAGE_INVOKE_CHANNELS] as const;
+export const INVOKE_CHANNELS = [...CHROME_INVOKE_CHANNELS, ...OVERLAY_INVOKE_CHANNELS, ...PANEL_INVOKE_CHANNELS, ...PAGE_INVOKE_CHANNELS] as const;
 
 export const EVENT_CHANNELS = ['tabs:state', 'find:result', 'ui:command', 'window:state', 'settings:changed', 'downloads:summary'] as const;
 export const OVERLAY_EVENT_CHANNELS = ['suggest:state'] as const;
+export const PANEL_EVENT_CHANNELS = ['panel:state'] as const;
 export const PAGE_EVENT_CHANNELS = ['downloads:updated', 'data:changed'] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
@@ -92,17 +113,20 @@ export type PageEventChannel = (typeof PAGE_EVENT_CHANNELS)[number];
 export const invokeChannelSet: ReadonlySet<string> = new Set<string>(INVOKE_CHANNELS);
 export const eventChannelSet: ReadonlySet<string> = new Set<string>(EVENT_CHANNELS);
 export const overlayEventChannelSet: ReadonlySet<string> = new Set<string>(OVERLAY_EVENT_CHANNELS);
+export const panelEventChannelSet: ReadonlySet<string> = new Set<string>(PANEL_EVENT_CHANNELS);
 export const pageEventChannelSet: ReadonlySet<string> = new Set<string>(PAGE_EVENT_CHANNELS);
 
-export type ChannelAccess = { kind: 'chrome' } | { kind: 'overlay' } | { kind: 'page'; hosts: readonly string[] };
+export type ChannelAccess = { kind: 'chrome' } | { kind: 'overlay' } | { kind: 'panel' } | { kind: 'page'; hosts: readonly string[] };
 
 const chromeSet: ReadonlySet<string> = new Set<string>(CHROME_INVOKE_CHANNELS);
 const overlaySet: ReadonlySet<string> = new Set<string>(OVERLAY_INVOKE_CHANNELS);
+const panelSet: ReadonlySet<string> = new Set<string>(PANEL_INVOKE_CHANNELS);
 
 /** Who may call a channel. Enforced in main on every call (sender identity + page host), not in the preload. */
 export function accessFor(channel: string): ChannelAccess | null {
   if (chromeSet.has(channel)) return { kind: 'chrome' };
   if (overlaySet.has(channel)) return { kind: 'overlay' };
+  if (panelSet.has(channel)) return { kind: 'panel' };
   // Own-property check: inherited names such as `__proto__` or `constructor` must never resolve.
   if (!Object.hasOwn(PAGE_CHANNEL_HOSTS, channel)) return null;
   return { kind: 'page', hosts: (PAGE_CHANNEL_HOSTS as Record<string, readonly string[]>)[channel] ?? [] };

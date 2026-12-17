@@ -37,6 +37,20 @@
   }
 }
 
+/* Private (incognito) window: dark violet surfaces and accent, in both themes. */
+:root[data-incognito] {
+  color-scheme: dark;
+  --bg: #1d1233;
+  --surface: #251745;
+  --elevated: #31205a;
+  --hover: #3b2870;
+  --border: #4a3585;
+  --fg: #efe8ff;
+  --muted: #b5a6dc;
+  --primary: #a77bff;
+  --secondary: #7c4dff;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -87,4 +101,11 @@ input {
 }
 .load-bar {
   animation: db-load 1.1s ease-in-out infinite;
+}
+
+/* Popup panels are transparent views: only the rounded card is drawn. */
+html[data-panel],
+html[data-panel] body,
+html[data-panel] #root {
+  background: transparent;
 }

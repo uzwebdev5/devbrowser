@@ -1,4 +1,4 @@
-import { dirname } from 'node:path';
+import { basename, dirname } from 'node:path';
 import type { DownloadRepository } from '../../../database/repositories';
 import { AppError } from '../../../database/errors';
 import { newId } from '../../../database/ids';
@@ -19,6 +19,9 @@ export interface DownloadItemLike {
   isPaused(): boolean;
   canResume(): boolean;
   setSavePath(path: string): void;
+  /** Path chosen in the native Save As dialog (empty until chosen). Only used in "ask where to save" mode. */
+  getSavePath?(): string;
+  setSaveDialogOptions?(options: { defaultPath?: string; title?: string }): void;
   pause(): void;
   resume(): void;
   cancel(): void;
@@ -39,6 +42,8 @@ export interface DownloadDeps {
   now?: () => number;
   /** Called (throttled) whenever a download changes. */
   onChange?: () => void;
+  /** "Ask where to save each download" setting (default off: save straight into the downloads folder). */
+  askWhere?: () => boolean;
 }
 
 const DB_WRITE_INTERVAL_MS = 2000;
@@ -58,6 +63,8 @@ export class DownloadService {
   private lastEmit = 0;
   private emitTimer: NodeJS.Timeout | null = null;
   private completedUnseen = 0;
+  /** Paths picked by the user in the native Save As dialog during this run (may lie outside the downloads folder). */
+  private readonly userChosen = new Set<string>();
   private readonly now: () => number;
 
   constructor(private readonly d: DownloadDeps) {
@@ -86,7 +93,11 @@ export class DownloadService {
       this.recordFailure(item, msg, opts.persistent, started);
       return;
     }
-    item.setSavePath(target.savePath);
+    // "Ask where to save": do NOT set a path, so Electron shows the native Save As dialog (pre-filled with our safe
+    // name). The chosen path is read back on the first update.
+    const asking = (this.d.askWhere?.() ?? false) && typeof item.setSaveDialogOptions === 'function' && typeof item.getSavePath === 'function';
+    if (asking) item.setSaveDialogOptions?.({ defaultPath: target.savePath, title: 'Save as' });
+    else item.setSavePath(target.savePath);
 
     const base = {
       url: item.getURL(),
@@ -110,7 +121,18 @@ export class DownloadService {
     const entry: Live = { record, item, persistent: opts.persistent, lastWrite: started };
     this.live.set(record.id, entry);
 
+    const adoptChosenPath = (): void => {
+      if (!asking) return;
+      const chosen = item.getSavePath?.() ?? '';
+      if (chosen && chosen !== entry.record.savePath) {
+        entry.record.savePath = chosen;
+        entry.record.filename = basename(chosen);
+        this.userChosen.add(chosen);
+        this.persist(entry, true);
+      }
+    };
     item.on('updated', (_e, state) => {
+      adoptChosenPath();
       const r = entry.record;
       r.receivedBytes = item.getReceivedBytes();
       const total = item.getTotalBytes();
@@ -123,6 +145,7 @@ export class DownloadService {
       this.emit(changed);
     });
     item.on('done', (_e, state) => {
+      adoptChosenPath();
       const r = entry.record;
       r.receivedBytes = item.getReceivedBytes();
       r.state = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'interrupted';
@@ -171,6 +194,8 @@ export class DownloadService {
       canResume: r.canResume,
       error: r.error,
       completedAt: r.completedAt,
+      savePath: r.savePath,
+      filename: r.filename,
     });
   }
 
@@ -260,6 +285,20 @@ export class DownloadService {
     this.emit(true);
   }
 
+  /** Clear-browsing-data: removes finished entries that started at or after `from` (null = all). Files stay on disk. */
+  clearHistorySince(from: number | null): number {
+    let n = 0;
+    for (const [id, r] of this.memoryOnly) {
+      if (r.state !== 'in_progress' && r.state !== 'paused' && (from === null || r.startedAt >= from)) {
+        this.memoryOnly.delete(id);
+        n += 1;
+      }
+    }
+    n += from === null ? this.d.repo.clearFinished() : this.d.repo.clearFinishedSince(from);
+    this.emit(true);
+    return n;
+  }
+
   clearFinished(): void {
     for (const [id, r] of this.memoryOnly) if (r.state !== 'in_progress' && r.state !== 'paused') this.memoryOnly.delete(id);
     this.d.repo.clearFinished();
@@ -273,6 +312,8 @@ export class DownloadService {
     try {
       path = validateStoredPath(this.d.getDownloadsDir(), record.savePath);
     } catch {
+      // A location the user picked in the Save As dialog during this run is trusted (it came from the OS dialog).
+      if (this.userChosen.has(record.savePath)) return { record, path: record.savePath };
       throw new AppError('INVALID', 'File is outside the downloads folder');
     }
     return { record, path };

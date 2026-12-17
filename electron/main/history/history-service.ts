@@ -19,8 +19,8 @@ export interface HistorySearch {
   offset?: number;
 }
 
-export type ClearRange = 'hour' | 'day' | 'week' | 'all';
-const RANGE_MS: Record<Exclude<ClearRange, 'all'>, number> = { hour: 3_600_000, day: 86_400_000, week: 7 * 86_400_000 };
+export type ClearRange = 'hour' | 'day' | 'week' | 'month' | 'all';
+const RANGE_MS: Record<Exclude<ClearRange, 'all'>, number> = { hour: 3_600_000, day: 86_400_000, week: 7 * 86_400_000, month: 30 * 86_400_000 };
 
 export class HistoryService {
   private listeners = new Set<() => void>();

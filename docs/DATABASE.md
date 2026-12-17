@@ -334,7 +334,7 @@ Rules:
 
 ## 7. Implementation status (Phase 1B)
 
-Implemented in `database/` (`connection.ts`, `migrate.ts`, `recovery.ts`, `migrations/0001_core.sql`, `repositories/`). Migration `0001_core` creates: `workspaces` (seeded), `browser_settings`, `search_engines` (seeded, D6), `tabs`, `bookmark_folders`, `bookmarks`, `history`, `downloads`; `schema_migrations` is created by the runner. Not yet created (later phases): `workspace_tabs`, `password_vault`, `shield_settings`, `blocked_requests`, `filter_lists`, `ai_*`, `translation_*`, `vpn_profiles`, `permissions`.
+Implemented in `database/` (`connection.ts`, `migrate.ts`, `recovery.ts`, `migrations/0001_core.sql`, `repositories/`). Migration `0001_core` creates: `workspaces` (seeded), `browser_settings`, `search_engines` (seeded, D6), `tabs`, `bookmark_folders`, `bookmarks`, `history`, `downloads`; `schema_migrations` is created by the runner. Not yet created (later phases): `workspace_tabs`, `password_vault`, `ai_*`, `translation_*`, `vpn_profiles`. Phase 2 added `0002_privacy` (see section 8).
 
 Deviations and clarifications relative to the sections above:
 - `workspaces` exists with its five seed rows only so foreign keys are real; there is no workspace UI before Phase 3. All Phase 1 rows use `ws-personal`; `bookmarks`/`bookmark_folders` use `workspace_id NULL` (shared).
@@ -345,3 +345,12 @@ Deviations and clarifications relative to the sections above:
 - `browser_settings` keys in use (validated in `shared/schemas/settings.ts`): `ui.theme`, `startup.mode`, `session.clean_shutdown`, `newtab.speed_dial` (JSON array, max 12), `newtab.background` (JSON `{file,name}` or null), `meta.legacy_settings_imported`.
 - `downloads`: progress is written at most every 2 s and on every state change; rows for downloads that were running at shutdown become `interrupted` on the next start. Incognito (non-persistent) sessions never write rows.
 - Migration runner: per-migration `BEGIN IMMEDIATE`, checksum check, newer-database refusal, `user_version` mirror, `VACUUM INTO` backup in `<userData>/backups/` (keep 3) before pending migrations on an existing database, `foreign_key_check` before commit. A database that fails `quick_check` or is not a SQLite file is renamed `devbrowser.db.corrupt-<ts>` and a fresh one is created (the user is told).
+
+## 8. Implementation status (Phase 2, migration 0002_privacy)
+
+Creates `filter_lists`, `shield_settings`, `blocked_requests`, `permissions`. Deviations from sections 2.11, 2.12, 2.13 and 2.19:
+- `filter_lists`: extra columns `category` (ad, tracker, malicious, custom), `position`, `cache_path`, `sha256`, `invalid_rule_count`, `last_error`, `last_checked_at`, `last_updated_at`; extra status values `pending` and `updating`. Source URLs must be `https://` (CHECK). Seeded rows: `easylist`, `easyprivacy`, `badware`, status `pending` until the first download. Parsed engines are cached as files in `<userData>/filter-lists/<id>/` (never in the database).
+- `shield_settings`: reduced columns; one global row (`shield-global`, holds the global flag and custom rules up to 256 KB) plus one row per site override (`enabled = 0` means the site is allowlisted).
+- `blocked_requests`: hourly aggregates (`bucket_ts`, `page_host`, `request_host`, `category`, `count`, unique on the first four) instead of one row per request; written in batches every 5 s or 500 rows in one transaction, pruned after 30 days, never written for incognito.
+- `permissions`: unique per (origin, permission); permissions are camera, microphone, geolocation, notifications, popups, clipboard-read, clipboard-write; setting is allow or deny ("ask" means no row).
+- New `browser_settings` keys: `privacy.send_gpc` (default true), `downloads.ask_where` (default false).

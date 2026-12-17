@@ -40,7 +40,7 @@ describe('new channel schemas', () => {
     expect(invokeSchemas['suggest:move'].safeParse({ delta: 2 }).success).toBe(false);
     expect(invokeSchemas['suggest:query'].safeParse({ text: 'x', anchor: { x: 1, y: 2, width: 300 } }).success).toBe(true);
     expect(invokeSchemas['suggest:query'].safeParse({ text: 'x', anchor: { x: -5, y: 2, width: 300 } }).success).toBe(false);
-    expect(invokeSchemas['app:openPage'].safeParse({ page: 'settings' }).success).toBe(false);
+    expect(invokeSchemas['app:openPage'].safeParse({ page: 'nonexistent' }).success).toBe(false);
     expect(invokeSchemas['newtab:chooseBackground'].safeParse({ path: '/etc/passwd' }).success).toBe(false);
   });
 });

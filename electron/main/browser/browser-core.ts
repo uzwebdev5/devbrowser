@@ -1,4 +1,4 @@
-import { BaseWindow, Menu, WebContentsView, dialog, nativeTheme, type MenuItemConstructorOptions } from 'electron';
+import { BaseWindow, Menu, WebContentsView, dialog, nativeTheme, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import type { SearchEngine } from '../../../shared/address-bar/search-engines';
 import type { HistoryTransition } from '../../../shared/data/types';
 import { normalizeBookmarkUrl } from '../../../shared/bookmarks/url';
@@ -9,6 +9,12 @@ import type { FindResult, TabsSnapshot, UiCommand } from '../../../shared/browse
 import type { EventPayloads } from '../../../shared/ipc/api';
 import type { EventChannel } from '../../../shared/ipc/channels';
 import type { Theme } from '../../../shared/ipc/contract';
+import { hostnameOf, exactOrigin } from '../../../shared/privacy/origin';
+import type { PanelAction, PanelState, ShieldPopupState } from '../../../shared/privacy/types';
+import type { PermissionManager, PermissionPrompter, PopupGate, PromptAnswer, PromptRequest } from '../permissions/permission-manager';
+import { PromptQueue } from '../permissions/prompt-queue';
+import { PanelOverlay } from '../privacy/panel-overlay';
+import type { ShieldManager } from '../shield/shield-manager';
 import { registerRole } from '../security/guards';
 import { TabManager, type TabHost } from '../tabs/tab-manager';
 import { computeLayout } from './layout';
@@ -19,7 +25,8 @@ const DEFAULT_TOP_INSET = 80;
 
 const TITLEBAR_HEIGHT = 38;
 
-function overlayColors(): { color: string; symbolColor: string } {
+function overlayColors(incognito = false): { color: string; symbolColor: string } {
+  if (incognito) return { color: '#1d1233', symbolColor: '#eadcff' };
   return nativeTheme.shouldUseDarkColors
     ? { color: '#14161c', symbolColor: '#e6e8ee' }
     : { color: '#eceef4', symbolColor: '#1b1e27' };
@@ -39,7 +46,30 @@ export interface BrowserCoreOptions {
   uiUrl: string;
   /** URL of the suggestion overlay entry. */
   overlayUrl: string;
+  /** Shield popup / permission prompt panel. */
+  panelPreloadPath: string;
+  panelUrl: string;
+  /** True for an incognito window: nothing it does is persisted (see incognito-session.ts). */
+  incognito: boolean;
+  privacy: WindowPrivacy;
+  /** Opens a new incognito window (Ctrl+Shift+N). */
+  openIncognitoWindow(): void;
+  /** Called once after the window is closed and its views are released (incognito cleanup). */
+  onClosed?: () => void;
 }
+
+/** Privacy collaborators of one window. */
+export interface WindowPrivacy {
+  shield: ShieldManager;
+  /** Site allowlist (the per-site shield switch). */
+  shieldSites: { isAllowlisted(host: string): boolean; setSiteEnabled(host: string, enabled: boolean): void };
+  /** Permission decisions for this window's session (SQLite-backed, or memory only when incognito). */
+  permissions: PermissionManager;
+  popups: PopupGate;
+}
+
+const SHIELD_PANEL = { width: 320, height: 372 };
+const PERMISSION_PANEL = { width: 392, height: 196 };
 
 /**
  * Owns the BaseWindow: the chrome UI view, the active page view, layout,
@@ -50,21 +80,26 @@ export class BrowserCore implements TabHost {
   readonly chromeView: WebContentsView;
   readonly tabs: TabManager;
   readonly overlay: SuggestOverlay;
+  readonly panel: PanelOverlay;
+  readonly incognito: boolean;
+  private readonly promptQueue: PromptQueue;
+  private readonly disposers: (() => void)[] = [];
   private topInset = DEFAULT_TOP_INSET;
   private htmlFullscreen = false;
   private wasFullscreenBeforeHtml = false;
 
   constructor(private readonly opts: BrowserCoreOptions) {
+    this.incognito = opts.incognito;
     this.window = new BaseWindow({
       width: 1280,
       height: 820,
       minWidth: 520,
       minHeight: 360,
       show: false,
-      title: 'DevBrowser',
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#14161c' : '#f6f7fb',
+      title: opts.incognito ? 'DevBrowser (Private)' : 'DevBrowser',
+      backgroundColor: opts.incognito ? '#1d1233' : nativeTheme.shouldUseDarkColors ? '#14161c' : '#f6f7fb',
       titleBarStyle: 'hidden',
-      titleBarOverlay: { ...overlayColors(), height: TITLEBAR_HEIGHT },
+      titleBarOverlay: { ...overlayColors(opts.incognito), height: TITLEBAR_HEIGHT },
     });
 
     this.chromeView = new WebContentsView({
@@ -89,13 +124,24 @@ export class BrowserCore implements TabHost {
       suggest: opts.services.suggest,
       navigate: (url) => this.navigateActive(url),
     });
+    this.panel = new PanelOverlay({ window: this.window, session: opts.uiSession, preloadPath: opts.panelPreloadPath, url: opts.panelUrl });
+    this.promptQueue = new PromptQueue((cur, queued) => this.onPromptChange(cur, queued));
 
     const { bookmarks, history } = opts.services;
-    bookmarks.onChange(() => {
-      this.tabs.refresh();
-      this.tabs.sendToInternalPages(['bookmarks', 'newtab'], 'data:changed', 'bookmarks');
-    });
-    history.onChange(() => this.tabs.sendToInternalPages(['history'], 'data:changed', 'history'));
+    this.disposers.push(
+      bookmarks.onChange(() => {
+        this.tabs.refresh();
+        this.tabs.sendToInternalPages(['bookmarks', 'newtab'], 'data:changed', 'bookmarks');
+      }),
+      history.onChange(() => this.tabs.sendToInternalPages(['history'], 'data:changed', 'history')),
+      // Blocked counters of the visible tab change: refresh the toolbar badge (and the popup if it is open).
+      opts.privacy.shield.onStats((wcId) => {
+        if (this.tabs.tabIdForWebContentsId(wcId)) {
+          this.tabs.refresh();
+          if (this.panel.current?.kind === 'shield') this.refreshShieldPopup();
+        }
+      }),
+    );
 
     this.chromeView.webContents.on('before-input-event', (event, input) => {
       const cmd = matchShortcut(input);
@@ -111,6 +157,7 @@ export class BrowserCore implements TabHost {
     nativeTheme.on('updated', () => this.applyTheme());
     // Orderly shutdown: write the freshest snapshot (not the debounced one) and mark the exit clean.
     this.window.on('close', () => {
+      if (this.incognito) return; // incognito windows never write a session snapshot or the shutdown flag
       const snap = this.tabs.snapshot();
       this.opts.services.sessionWriter.closeWith(snap.tabs, snap.activeId);
       try {
@@ -122,8 +169,12 @@ export class BrowserCore implements TabHost {
     // On 'closed' the window and its contentView are already destroyed (Windows): only release views, never
     // touch the window (TabManager asks isWindowDestroyed()).
     this.window.on('closed', () => {
+      this.promptQueue.cancelAll();
+      for (const d of this.disposers.splice(0)) d();
       this.overlay.destroy();
+      this.panel.destroy();
       this.tabs.destroyAll();
+      this.opts.onClosed?.();
     });
 
     this.applyLayout();
@@ -131,9 +182,26 @@ export class BrowserCore implements TabHost {
 
   async start(): Promise<void> {
     this.applyTheme();
-    await this.openInitialTabs();
-    await this.chromeView.webContents.loadURL(this.opts.uiUrl);
+    if (this.incognito) this.tabs.create({ activate: true });
+    else await this.openInitialTabs();
+    const ui = new URL(this.opts.uiUrl);
+    if (this.incognito) ui.searchParams.set('incognito', '1');
+    await this.chromeView.webContents.loadURL(ui.href);
     this.window.show();
+  }
+
+  get services(): AppServices {
+    return this.opts.services;
+  }
+
+  /** True if `wc` is one of this window's views (chrome, popups, tabs). */
+  owns(wc: WebContents): boolean {
+    return (
+      this.chromeView.webContents === wc ||
+      this.overlay.webContents === wc ||
+      this.panel.webContents === wc ||
+      this.tabs.tabIdForWebContents(wc) !== null
+    );
   }
 
   /**
@@ -217,9 +285,9 @@ export class BrowserCore implements TabHost {
   private applyTheme(): void {
     if (this.window.isDestroyed()) return;
     nativeTheme.themeSource = this.opts.settings.get().theme;
-    this.window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#14161c' : '#f6f7fb');
+    this.window.setBackgroundColor(this.incognito ? '#1d1233' : nativeTheme.shouldUseDarkColors ? '#14161c' : '#f6f7fb');
     // setTitleBarOverlay is only meaningful where the overlay exists (Windows/Linux).
-    if (process.platform !== 'darwin') this.window.setTitleBarOverlay({ ...overlayColors(), height: TITLEBAR_HEIGHT });
+    if (process.platform !== 'darwin') this.window.setTitleBarOverlay({ ...overlayColors(this.incognito), height: TITLEBAR_HEIGHT });
   }
 
   // ---------- TabHost ----------
@@ -243,8 +311,16 @@ export class BrowserCore implements TabHost {
 
   emitTabs(snapshot: TabsSnapshot): void {
     this.send('tabs:state', snapshot);
-    this.opts.services.sessionWriter.schedule(snapshot.tabs, snapshot.activeId);
+    if (!this.incognito) this.opts.services.sessionWriter.schedule(snapshot.tabs, snapshot.activeId);
+    // The active tab decides which permission prompt is visible and whether the shield popup is stale.
+    const activeWc = snapshot.activeId ? this.tabs.webContentsIdOf(snapshot.activeId) : null;
+    if (activeWc !== this.lastActiveWc) {
+      this.lastActiveWc = activeWc;
+      if (this.panel.current?.kind === 'shield') this.panel.hide();
+      this.promptQueue.setVisible(activeWc);
+    }
   }
+  private lastActiveWc: number | null = null;
 
   /** Download state changed: toolbar indicator + any open downloads page. */
   emitDownloads(): void {
@@ -319,6 +395,119 @@ export class BrowserCore implements TabHost {
     this.send('ui:command', command);
   }
 
+  // ---------- DevShield / permissions (TabHost + panel) ----------
+  shieldInfo(wcId: number, url: string): { blocked: number; on: boolean } {
+    const { shield } = this.opts.privacy;
+    return { blocked: shield.tabStats(wcId).total, on: shield.protectionActive(hostnameOf(url)) };
+  }
+
+  resetShield(wcId: number): void {
+    this.opts.privacy.shield.resetTab(wcId);
+  }
+
+  popupDecision(tabId: string, openerUrl: string): 'allow' | 'block' {
+    return this.opts.privacy.popups.decide(tabId, openerUrl);
+  }
+
+  userGesture(tabId: string): void {
+    this.opts.privacy.popups.recordGesture(tabId);
+  }
+
+  pageInteraction(): void {
+    // Clicking into the page dismisses the shield popup (a permission prompt stays until answered).
+    if (this.panel.current?.kind === 'shield') this.panel.hide();
+  }
+
+  pageGone(wcId: number, destroyed: boolean): void {
+    this.promptQueue.cancelFor(wcId);
+    if (destroyed) this.opts.privacy.shield.forget(wcId);
+  }
+
+  /** The prompter this window offers to its PermissionManager. */
+  readonly prompter: PermissionPrompter = { ask: (req: PromptRequest) => this.promptQueue.enqueue(req) };
+
+  private onPromptChange(cur: { id: string; origin: string; kinds: PromptRequest['kinds']; incognito: boolean } | null, queued: number): void {
+    if (this.window.isDestroyed()) return;
+    if (cur) {
+      const state: PanelState = { kind: 'permission', prompt: { id: cur.id, origin: cur.origin, kinds: cur.kinds, incognito: cur.incognito, queued } };
+      void this.panel.show(state, { x: 16, y: this.topInset + 4, ...PERMISSION_PANEL });
+    } else if (this.panel.current?.kind === 'permission') {
+      this.panel.hide();
+    }
+  }
+
+  private shieldPopupState(): ShieldPopupState {
+    const { shield, shieldSites, popups: _p } = this.opts.privacy;
+    const id = this.tabs.activeTabId();
+    const tab = id ? this.tabs.getTab(id) : undefined;
+    const wcId = id ? this.tabs.webContentsIdOf(id) : null;
+    const host = tab ? hostnameOf(tab.url) : null;
+    return {
+      host,
+      applicable: host !== null,
+      globalEnabled: shield.protectionActive(null),
+      siteEnabled: host ? !shieldSites.isAllowlisted(host) : true,
+      stats: wcId !== null ? shield.tabStats(wcId) : { ads: 0, trackers: 0, other: 0, total: 0 },
+      activeRules: shield.matcher.activeRules,
+      popupsBlocked: tab?.popupsBlocked ?? 0,
+      incognito: this.incognito,
+    };
+  }
+
+  private refreshShieldPopup(): void {
+    this.panel.update({ kind: 'shield', shield: this.shieldPopupState() });
+  }
+
+  /** Toolbar shield button: toggles the popup. (x, y) = bottom-right corner of the button, in window coordinates. */
+  toggleShieldPopup(x: number, y: number): void {
+    if (this.panel.current?.kind === 'shield') {
+      this.panel.hide();
+      return;
+    }
+    if (this.panel.current?.kind === 'permission') return; // a prompt has priority
+    this.overlay.close();
+    void this.panel.show({ kind: 'shield', shield: this.shieldPopupState() }, { x: x - SHIELD_PANEL.width, y, ...SHIELD_PANEL });
+  }
+
+  handlePanelAction(action: PanelAction): void {
+    const { shieldSites, permissions } = this.opts.privacy;
+    const id = this.tabs.activeTabId();
+    const tab = id ? this.tabs.getTab(id) : undefined;
+    switch (action.type) {
+      case 'shield-set-site': {
+        const host = tab ? hostnameOf(tab.url) : null;
+        if (!host || !id) return;
+        shieldSites.setSiteEnabled(host, action.enabled);
+        this.refreshShieldPopup();
+        this.tabs.reload(id); // the page must be requested again for the change to show
+        this.tabs.refresh();
+        this.tabs.sendToInternalPages(['settings'], 'data:changed', 'shield');
+        break;
+      }
+      case 'shield-open-settings':
+        this.panel.hide();
+        this.tabs.openInternal('settings', '/privacy');
+        break;
+      case 'shield-allow-popups': {
+        const origin = tab ? exactOrigin(tab.url) : null;
+        // In a private window the PermissionManager's store is memory-only, so this never reaches the disk.
+        if (origin) permissions.setDecision(origin, 'popups', 'allow');
+        this.refreshShieldPopup();
+        this.tabs.sendToInternalPages(['settings'], 'data:changed', 'permissions');
+        break;
+      }
+      case 'permission-answer': {
+        const a: PromptAnswer = { decision: action.decision, remember: action.remember };
+        this.promptQueue.answer(action.id, a);
+        this.tabs.sendToInternalPages(['settings'], 'data:changed', 'permissions');
+        break;
+      }
+      case 'close':
+        if (this.panel.current?.kind === 'shield') this.panel.hide();
+        break;
+    }
+  }
+
   // ---------- commands (shortcuts + menus) ----------
   onShortcut(command: ShortcutCommand): void {
     const active = this.tabs.activeTabId();
@@ -378,6 +567,9 @@ export class BrowserCore implements TabHost {
       case 'open-bookmarks':
         this.tabs.openInternal('bookmarks');
         break;
+      case 'new-incognito-window':
+        this.opts.openIncognitoWindow();
+        break;
     }
   }
 
@@ -403,11 +595,13 @@ export class BrowserCore implements TabHost {
         enabled: this.tabs.snapshot().canReopenClosed,
         click: () => this.onShortcut('reopen-closed-tab'),
       },
+      { label: 'New incognito window', accelerator: 'Ctrl+Shift+N', click: () => this.onShortcut('new-incognito-window') },
       { type: 'separator' },
       { label: 'Bookmark this page', accelerator: 'Ctrl+D', click: () => this.onShortcut('bookmark-page') },
       { label: 'Bookmarks', accelerator: 'Ctrl+Shift+O', click: () => this.onShortcut('open-bookmarks') },
       { label: 'History', accelerator: 'Ctrl+H', click: () => this.onShortcut('open-history') },
       { label: 'Downloads', accelerator: 'Ctrl+J', click: () => this.onShortcut('open-downloads') },
+      { label: 'Settings and privacy', click: () => this.tabs.openInternal('settings', '/privacy') },
       { type: 'separator' },
       { label: 'Find in page', accelerator: 'Ctrl+F', click: () => this.onShortcut('find') },
       { label: 'Zoom in', accelerator: 'Ctrl++', click: () => this.onShortcut('zoom-in') },

@@ -16,6 +16,12 @@ export interface TabDto {
   security: SecurityKind;
   /** The tab's http(s) URL is bookmarked (toolbar star). */
   bookmarked: boolean;
+  /** Requests DevShield blocked on this page (resets when the tab moves to another site). */
+  blocked: number;
+  /** DevShield is protecting this page (global switch on and the site not allowlisted). */
+  shieldOn: boolean;
+  /** Pop-ups the page tried to open and we blocked. */
+  popupsBlocked: number;
 }
 
 export interface TabsSnapshot {

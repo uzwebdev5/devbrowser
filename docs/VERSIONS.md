@@ -27,7 +27,7 @@ Status: compatibility probe done 2026-12-17 in a throwaway directory (not the pr
 | lucide-react | 1.94.0 | 1.94.0 | - | Installed |
 | @ghostery/adblocker-electron | 2.20.3 | 2.20.3 | - | Installed, peer electron >11 satisfied. Electron runtime behaviour NOT VERIFIED |
 
-Note on D3 (ad-block): the approved option C uses the core package `@ghostery/adblocker` (2.20.3, same version as the -electron package). It was not installed in the probe. Add it at init if option C is used; the adblocker-electron package is listed here because it was in the probe set.
+Note on D3 (ad-block): the approved option C uses the core package `@ghostery/adblocker` (2.20.3, same version as the -electron package). It is installed as a direct dependency (Phase 2) and its API was checked against the installed `.d.ts`; the adblocker-electron package is listed here because it was in the probe set.
 
 ## 2. Why a package is not on its latest version
 

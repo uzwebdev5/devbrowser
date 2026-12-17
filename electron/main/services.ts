@@ -11,6 +11,7 @@ import { HistoryService } from './history/history-service';
 import { NewTabService } from './newtab/newtab-service';
 import { SessionService, SessionWriter } from './session/session-service';
 import { SettingsService } from './settings/settings-service';
+import { createPrivacyServices, type PrivacyOptions, type PrivacyServices } from './privacy/privacy-services';
 
 export interface AppServices {
   db: Db;
@@ -25,6 +26,7 @@ export interface AppServices {
   downloads: DownloadService;
   suggest: SuggestService;
   newtab: NewTabService;
+  privacy: PrivacyServices;
 }
 
 export interface ServiceOptions {
@@ -34,6 +36,7 @@ export interface ServiceOptions {
   partition: string;
   /** Electron-bound pieces of the download service (shell, dialogs, folder). */
   downloads: Pick<DownloadDeps, 'getDownloadsDir' | 'shell' | 'confirmOpenDangerous' | 'onChange'>;
+  privacy: Omit<PrivacyOptions, 'userDataDir' | 'log'>;
   log?: (msg: string) => void;
 }
 
@@ -51,9 +54,11 @@ export function createServices(o: ServiceOptions): AppServices {
     repo: repos.downloads,
     exists: (p) => existsSync(p),
     ensureDir: (p) => void mkdirSync(p, { recursive: true }),
+    askWhere: () => settings.get('downloads.ask_where'),
     ...o.downloads,
   });
   const suggest = new SuggestService(history, bookmarks, () => engines.current());
   const newtab = new NewTabService(settings, history, bookmarks, join(o.userDataDir, 'newtab'), () => engines.current().name);
-  return { db: o.db, repos, settings, settingsStore, engines, history, bookmarks, session, sessionWriter, downloads, suggest, newtab };
+  const privacy = createPrivacyServices(repos, settings, { ...o.privacy, userDataDir: o.userDataDir, ...(o.log ? { log: o.log } : {}) });
+  return { db: o.db, repos, settings, settingsStore, engines, history, bookmarks, session, sessionWriter, downloads, suggest, newtab, privacy };
 }

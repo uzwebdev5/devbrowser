@@ -1,0 +1,2 @@
+! Title: DevBrowser test fixture - malicious (hand-written, not a real list)
+||malware.fixture.test^

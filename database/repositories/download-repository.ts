@@ -14,6 +14,8 @@ export interface DownloadRepository {
   delete(id: string): void;
   /** Removes every row that is not in progress or paused. */
   clearFinished(): number;
+  /** Removes finished rows that started at or after `from` (clear-browsing-data time ranges). */
+  clearFinishedSince(from: number): number;
   /** After a restart: in_progress / paused rows can no longer continue and become `interrupted`. */
   markStaleInterrupted(): number;
 }
@@ -121,9 +123,42 @@ export class SqliteDownloadRepository implements DownloadRepository {
     return this.db.prepare("DELETE FROM downloads WHERE state NOT IN ('in_progress','paused')").run().changes;
   }
 
+  clearFinishedSince(from: number): number {
+    return this.db.prepare("DELETE FROM downloads WHERE state NOT IN ('in_progress','paused') AND started_at >= ?").run(from).changes;
+  }
+
   markStaleInterrupted(): number {
     return this.db
       .prepare("UPDATE downloads SET state = 'interrupted', can_resume = 0, updated_at = ? WHERE state IN ('in_progress','paused')")
       .run(this.now()).changes;
+  }
+}
+
+/**
+ * Repository of an incognito window's DownloadService. There is nothing to store, and anything that tries to
+ * persist is a bug: insert/update throw, so a guard failure is loud (and covered by tests) instead of silent.
+ */
+export class NullDownloadRepository implements DownloadRepository {
+  insert(): DownloadRecord {
+    throw new Error('Incognito downloads must never be persisted');
+  }
+  update(): void {
+    throw new Error('Incognito downloads must never be persisted');
+  }
+  get(): DownloadRecord | undefined {
+    return undefined;
+  }
+  list(): DownloadRecord[] {
+    return [];
+  }
+  delete(): void {}
+  clearFinished(): number {
+    return 0;
+  }
+  clearFinishedSince(): number {
+    return 0;
+  }
+  markStaleInterrupted(): number {
+    return 0;
   }
 }

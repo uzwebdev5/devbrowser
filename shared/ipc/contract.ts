@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PERMISSION_KINDS } from '../privacy/permissions';
 import { MAX_URL_LENGTH } from '../address-bar/url-policy';
 import type { InvokeChannel } from './channels';
 
@@ -45,7 +46,7 @@ export const invokeSchemas = {
     .object({ tabId: TabId, x: z.number().int().min(0).max(20_000), y: z.number().int().min(0).max(20_000) })
     .strict(),
   'settings:get': Empty,
-  'app:openPage': z.object({ page: z.enum(['newtab', 'history', 'bookmarks', 'downloads']) }).strict(),
+  'app:openPage': z.object({ page: z.enum(['newtab', 'history', 'bookmarks', 'downloads', 'settings']) }).strict(),
   'bookmarks:toggleCurrent': TabRef,
   'suggest:query': z
     .object({ text: z.string().max(512), anchor: z.object({ x: z.number().min(0).max(20_000), y: z.number().min(0).max(20_000), width: z.number().min(50).max(4000) }).strict() })
@@ -54,6 +55,7 @@ export const invokeSchemas = {
   'suggest:accept': Empty,
   'suggest:close': Empty,
   'downloads:summary': Empty,
+  'shield:togglePopup': z.object({ x: z.number().int().min(0).max(20_000), y: z.number().int().min(0).max(20_000) }).strict(),
   'suggest:choose': z.object({ index: z.number().int().min(0).max(50) }).strict(),
 
   'history:search': z
@@ -96,6 +98,39 @@ export const invokeSchemas = {
   'newtab:removeSite': z.object({ id: Id }).strict(),
   'newtab:chooseBackground': Empty,
   'newtab:clearBackground': Empty,
+
+  'panel:action': z.discriminatedUnion('type', [
+    z.object({ type: z.literal('shield-set-site'), enabled: z.boolean() }).strict(),
+    z.object({ type: z.literal('shield-open-settings') }).strict(),
+    z.object({ type: z.literal('shield-allow-popups') }).strict(),
+    z.object({ type: z.literal('permission-answer'), id: z.string().min(1).max(32), decision: z.enum(['allow', 'deny']), remember: z.boolean() }).strict(),
+    z.object({ type: z.literal('close') }).strict(),
+  ]),
+
+  'shield:getSettings': Empty,
+  'shield:setEnabled': z.object({ enabled: z.boolean() }).strict(),
+  'shield:setListEnabled': z.object({ id: Id, enabled: z.boolean() }).strict(),
+  'shield:addList': z.object({ url: z.string().min(1).max(2048), name: z.string().max(100).optional() }).strict(),
+  'shield:removeList': z.object({ id: Id }).strict(),
+  'shield:rollbackList': z.object({ id: Id }).strict(),
+  'shield:updateNow': Empty,
+  'shield:setCustomRules': z.object({ text: z.string().max(262_144) }).strict(),
+  'shield:removeAllowlisted': z.object({ host: z.string().min(1).max(253) }).strict(),
+  'privacy:get': Empty,
+  'privacy:set': z.object({ sendGpc: z.boolean().optional(), askDownloadLocation: z.boolean().optional() }).strict(),
+  'privacy:clearData': z
+    .object({
+      range: z.enum(['hour', 'day', 'week', 'month', 'all']),
+      history: z.boolean(),
+      cookies: z.boolean(),
+      cache: z.boolean(),
+      downloads: z.boolean(),
+    })
+    .strict(),
+  'permissions:list': Empty,
+  'permissions:revoke': z.object({ origin: z.string().min(1).max(300), permission: z.enum(PERMISSION_KINDS) }).strict(),
+  'permissions:revokeOrigin': z.object({ origin: z.string().min(1).max(300) }).strict(),
+  'permissions:clearAll': Empty,
 } as const satisfies Record<InvokeChannel, z.ZodType>;
 
 export type InvokeRequest<C extends InvokeChannel> = z.infer<(typeof invokeSchemas)[C]>;

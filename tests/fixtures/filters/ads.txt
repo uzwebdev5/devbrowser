@@ -1,0 +1,10 @@
+[Adblock Plus 2.0]
+! Title: DevBrowser test fixture - ads (hand-written, not a real list)
+! Version: 202612170001
+||ads.fixture.test^
+||adnet.fixture.test^$script,third-party
+/fixture-banner/*$image
+@@||ads.fixture.test/allowed.js^
+||ads.localhost^
+fixture.test##.ad-slot
+fixture.test#?#div:has(> .sponsored)

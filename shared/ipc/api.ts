@@ -3,6 +3,8 @@ import type { FindResult, TabDto, TabsSnapshot, UiCommand, WindowState } from '.
 import type { Bookmark, BookmarkFolder, HistoryEntry } from '../data/types';
 import type { DownloadDto, DownloadsSummary } from '../downloads/types';
 import type { NewTabData } from '../newtab/types';
+import type { ClearDataRequest, ClearDataResult, FilterListDto, PanelAction, PanelState, PermissionEntryDto, PrivacySettingsDto, ShieldSettingsDto } from '../privacy/types';
+import type { PermissionKind } from '../privacy/permissions';
 import type { SpeedDialEntry } from '../schemas/settings';
 import type { BrowserSettings } from './contract';
 
@@ -26,10 +28,14 @@ export interface OverlayEventPayloads {
   'suggest:state': SuggestState;
 }
 
+export interface PanelEventPayloads {
+  'panel:state': PanelState | null;
+}
+
 export interface PageEventPayloads {
   'downloads:updated': DownloadDto[];
   /** Another part of the browser changed data this page shows: reload it. */
-  'data:changed': 'history' | 'bookmarks' | 'newtab';
+  'data:changed': 'history' | 'bookmarks' | 'newtab' | 'shield' | 'permissions';
 }
 
 export interface ImportExportResult {
@@ -84,7 +90,7 @@ export interface DevBrowserApi {
     get(): Promise<BrowserSettings>;
   };
   app: {
-    openPage(page: 'newtab' | 'history' | 'bookmarks' | 'downloads'): Promise<void>;
+    openPage(page: 'newtab' | 'history' | 'bookmarks' | 'downloads' | 'settings'): Promise<void>;
   };
   bookmarks: {
     toggleCurrent(tabId: string): Promise<{ bookmarked: boolean }>;
@@ -100,6 +106,10 @@ export interface DevBrowserApi {
   downloads: {
     summary(): Promise<DownloadsSummary>;
   };
+  shield: {
+    /** Opens/closes the DevShield popup below the toolbar button (anchor = button's bottom-right corner). */
+    togglePopup(x: number, y: number): Promise<void>;
+  };
   on<E extends keyof EventPayloads>(event: E, callback: (payload: EventPayloads[E]) => void): () => void;
 }
 
@@ -107,6 +117,12 @@ export interface DevBrowserApi {
 export interface OverlayApi {
   choose(index: number): Promise<void>;
   onState(callback: (state: SuggestState) => void): () => void;
+}
+
+/** `window.devbrowserPanel`: the shield popup / permission prompt view. */
+export interface PanelApi {
+  action(action: PanelAction): Promise<void>;
+  onState(callback: (state: PanelState | null) => void): () => void;
 }
 
 export interface BookmarksData {
@@ -152,6 +168,29 @@ export interface PageApi {
     removeSite(id: string): Promise<SpeedDialEntry[]>;
     chooseBackground(): Promise<{ changed: boolean }>;
     clearBackground(): Promise<void>;
+  };
+  shield: {
+    getSettings(): Promise<ShieldSettingsDto>;
+    setEnabled(enabled: boolean): Promise<void>;
+    setListEnabled(id: string, enabled: boolean): Promise<void>;
+    addList(url: string, name?: string): Promise<{ list: FilterListDto; error: string | null }>;
+    removeList(id: string): Promise<void>;
+    rollbackList(id: string): Promise<void>;
+    /** Downloads every enabled list now; resolves when done with one line per list. */
+    updateNow(): Promise<{ id: string; outcome: string; error?: string }[]>;
+    setCustomRules(text: string): Promise<{ rules: number; invalid: { line: number; text: string; reason: string }[] }>;
+    removeAllowlisted(host: string): Promise<void>;
+  };
+  privacy: {
+    get(): Promise<PrivacySettingsDto>;
+    set(patch: Partial<PrivacySettingsDto>): Promise<PrivacySettingsDto>;
+    clearData(req: ClearDataRequest): Promise<ClearDataResult>;
+  };
+  permissions: {
+    list(): Promise<PermissionEntryDto[]>;
+    revoke(origin: string, permission: PermissionKind): Promise<void>;
+    revokeOrigin(origin: string): Promise<void>;
+    clearAll(): Promise<void>;
   };
   on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void;
 }

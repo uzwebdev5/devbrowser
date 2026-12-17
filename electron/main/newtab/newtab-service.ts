@@ -24,11 +24,12 @@ export class NewTabService {
     private readonly now: () => number = Date.now,
   ) {}
 
-  getData(): NewTabData {
+  /** `privateMode` (incognito window): no history-derived content is shown. */
+  getData(opts: { privateMode?: boolean } = {}): NewTabData {
     const bg = this.settings.get('newtab.background');
     return {
       speedDial: this.settings.get('newtab.speed_dial'),
-      recent: this.history.recentSites(8).map((h) => ({ title: h.title || h.host, url: h.url })),
+      recent: opts.privateMode ? [] : this.history.recentSites(8).map((h) => ({ title: h.title || h.host, url: h.url })),
       bookmarks: this.bookmarks.recent(12).map((b) => ({ title: b.title, url: b.url })),
       backgroundUrl: bg ? `${NEWTAB_BACKGROUND_PREFIX}${bg.file}` : null,
       searchEngineName: this.getEngineName(),

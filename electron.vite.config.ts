@@ -25,6 +25,7 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'electron/preload/index.ts'),
           overlay: resolve(__dirname, 'electron/preload/overlay.ts'),
+          panel: resolve(__dirname, 'electron/preload/panel.ts'),
           pages: resolve(__dirname, 'electron/preload/pages.ts'),
         },
         output: { format: 'cjs', entryFileNames: '[name].js' },
@@ -40,10 +41,12 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/index.html'),
           overlay: resolve(__dirname, 'src/overlay.html'),
+          panel: resolve(__dirname, 'src/panel.html'),
           newtab: resolve(__dirname, 'src/newtab.html'),
           history: resolve(__dirname, 'src/history.html'),
           bookmarks: resolve(__dirname, 'src/bookmarks.html'),
           downloads: resolve(__dirname, 'src/downloads.html'),
+          settings: resolve(__dirname, 'src/settings.html'),
         },
       },
     },

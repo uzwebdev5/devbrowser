@@ -13,6 +13,12 @@ export function App() {
   const fullscreen = useBrowserStore((s) => s.fullscreen);
   const tab = useBrowserStore(selectActiveTab);
   const loading = tab?.loading ?? false;
+  const incognito = new URLSearchParams(window.location.search).get('incognito') === '1';
+
+  // Private window: dark violet accent (CSS variables switch on this attribute).
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-incognito', incognito);
+  }, [incognito]);
 
   // Subscribe to main-owned state.
   useEffect(() => {
@@ -49,7 +55,7 @@ export function App() {
   }, []);
 
   return (
-    <div ref={headerRef} className="relative flex flex-col bg-bg" data-testid="chrome-header">
+    <div ref={headerRef} className="relative flex flex-col bg-bg" data-testid="chrome-header" data-incognito={incognito ? 'true' : 'false'}>
       <div className="drag flex h-[38px] items-end bg-bg" style={{ paddingRight: fullscreen ? 0 : WINDOW_CONTROLS_WIDTH }}>
         <TabStrip />
       </div>

@@ -1,0 +1,170 @@
+import { Mic, Camera, MapPin, Bell, AppWindow, ClipboardPaste, ClipboardCopy, ShieldCheck, ShieldOff, EyeOff } from 'lucide-react';
+import { StrictMode, useEffect, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { PERMISSION_LABELS, type PermissionKind } from '../../shared/privacy/permissions';
+import type { PanelAction, PanelState, PermissionPromptState, ShieldPopupState } from '../../shared/privacy/types';
+import '../styles/index.css';
+
+const send = (a: PanelAction): void => {
+  window.devbrowserPanel.action(a).catch(() => {});
+};
+
+const ICONS: Record<PermissionKind, ReactNode> = {
+  camera: <Camera size={16} />,
+  microphone: <Mic size={16} />,
+  geolocation: <MapPin size={16} />,
+  notifications: <Bell size={16} />,
+  popups: <AppWindow size={16} />,
+  'clipboard-read': <ClipboardPaste size={16} />,
+  'clipboard-write': <ClipboardCopy size={16} />,
+};
+
+function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      data-testid="shield-site-toggle"
+      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-40 ${on ? 'bg-primary' : 'bg-line'}`}
+    >
+      <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+    </button>
+  );
+}
+
+function Row({ label, value, testId }: { label: string; value: number; testId: string }) {
+  return (
+    <div className="flex items-center justify-between py-1">
+      <span className="text-muted">{label}</span>
+      <span className="font-semibold tabular-nums text-fg" data-testid={testId}>
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function ShieldPopup({ s }: { s: ShieldPopupState }) {
+  const active = s.globalEnabled && s.siteEnabled;
+  return (
+    <div className="flex h-full flex-col rounded-xl border border-line bg-elevated p-4 text-[13px] text-fg shadow-xl" data-testid="shield-popup">
+      <div className="mb-3 flex items-center gap-2">
+        {active ? <ShieldCheck size={20} className="text-primary" /> : <ShieldOff size={20} className="text-muted" />}
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-semibold">DevShield</div>
+          <div className="truncate text-[12px] text-muted" data-testid="shield-status">
+            {!s.applicable ? 'Not used on this page' : !s.globalEnabled ? 'Protection is off for all sites' : s.siteEnabled ? 'Protection is on for this site' : 'Protection is off for this site'}
+          </div>
+        </div>
+        {s.incognito && (
+          <span className="flex items-center gap-1 rounded-full bg-primary/20 px-2 py-0.5 text-[11px] text-primary">
+            <EyeOff size={12} />
+            Private
+          </span>
+        )}
+      </div>
+
+      <div className="mb-3 rounded-lg bg-surface p-3 text-center">
+        <div className="text-3xl font-semibold tabular-nums" data-testid="shield-total">
+          {s.stats.total}
+        </div>
+        <div className="text-[12px] text-muted">requests blocked on this page</div>
+      </div>
+
+      <div className="mb-3 divide-y divide-line">
+        <Row label="Ads blocked" value={s.stats.ads} testId="shield-ads" />
+        <Row label="Trackers blocked" value={s.stats.trackers} testId="shield-trackers" />
+        {s.stats.other > 0 && <Row label="Other (malicious / custom rules)" value={s.stats.other} testId="shield-other" />}
+        {s.popupsBlocked > 0 && <Row label="Pop-ups blocked" value={s.popupsBlocked} testId="shield-popups" />}
+      </div>
+
+      {s.applicable && s.host && (
+        <label className="mb-2 flex items-center justify-between gap-3">
+          <span className="min-w-0 truncate">
+            Protection on <b className="font-semibold">{s.host}</b>
+          </span>
+          <Switch on={s.siteEnabled} disabled={!s.globalEnabled} label={`DevShield for ${s.host}`} onChange={(v) => send({ type: 'shield-set-site', enabled: v })} />
+        </label>
+      )}
+      {s.popupsBlocked > 0 && (
+        <button type="button" className="mb-2 h-8 rounded-lg border border-line text-[12px] hover:bg-hover" onClick={() => send({ type: 'shield-allow-popups' })}>
+          Always allow pop-ups from this site
+        </button>
+      )}
+      {s.applicable && s.activeRules === 0 && s.globalEnabled && (
+        <p className="mb-2 rounded-lg border border-warn px-2 py-1.5 text-[12px] text-warn" data-testid="shield-no-lists">
+          No filter list is loaded yet, so nothing can be blocked. Update the lists in the shield settings.
+        </p>
+      )}
+      <div className="mt-auto">
+        <button type="button" className="text-[12px] text-primary hover:underline" data-testid="shield-open-settings" onClick={() => send({ type: 'shield-open-settings' })}>
+          Shield settings
+        </button>
+        <p className="mt-1 text-[11px] text-muted">Blocks requests that match filter lists. Some ads and trackers can still get through.</p>
+      </div>
+    </div>
+  );
+}
+
+function PermissionPrompt({ p }: { p: PermissionPromptState }) {
+  const [remember, setRemember] = useState(true);
+  useEffect(() => setRemember(true), [p.id]);
+  const answer = (decision: 'allow' | 'deny'): void => send({ type: 'permission-answer', id: p.id, decision, remember });
+  const host = p.origin.replace(/^https?:\/\//, '');
+  return (
+    <div role="alertdialog" aria-label="Permission request" className="flex h-full flex-col rounded-xl border border-line bg-elevated p-4 text-[13px] text-fg shadow-xl" data-testid="permission-prompt" data-origin={p.origin}>
+      <div className="mb-1 truncate text-[14px] font-semibold" data-testid="permission-origin" title={p.origin}>
+        {host} wants to
+      </div>
+      <ul className="mb-3 space-y-1">
+        {p.kinds.map((k) => (
+          <li key={k} className="flex items-center gap-2" data-testid="permission-kind" data-kind={k}>
+            <span className="text-primary">{ICONS[k]}</span>
+            {PERMISSION_LABELS[k]}
+          </li>
+        ))}
+      </ul>
+      <label className="mb-3 flex items-center gap-2 text-[12px] text-muted">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} data-testid="permission-remember" />
+        {p.incognito ? 'Remember for this private window' : 'Remember my choice for this site'}
+      </label>
+      <div className="mt-auto flex items-center gap-2">
+        <button type="button" className="h-8 flex-1 rounded-lg bg-primary text-[13px] font-semibold text-white hover:opacity-90" data-testid="permission-allow" onClick={() => answer('allow')}>
+          Allow
+        </button>
+        <button type="button" className="h-8 flex-1 rounded-lg border border-line text-[13px] hover:bg-hover" data-testid="permission-block" onClick={() => answer('deny')}>
+          Block
+        </button>
+        {p.queued > 0 && <span className="text-[11px] text-muted">+{p.queued} more</span>}
+      </div>
+    </div>
+  );
+}
+
+function Panel() {
+  const [state, setState] = useState<PanelState | null>(null);
+  useEffect(() => window.devbrowserPanel.onState(setState), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || !state) return;
+      if (state.kind === 'permission') send({ type: 'permission-answer', id: state.prompt.id, decision: 'deny', remember: false });
+      else send({ type: 'close' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [state]);
+  if (!state) return null;
+  return state.kind === 'shield' ? <ShieldPopup s={state.shield} /> : <PermissionPrompt p={state.prompt} />;
+}
+
+document.documentElement.setAttribute('data-panel', '');
+const root = document.getElementById('root');
+if (!root) throw new Error('Missing #root');
+createRoot(root).render(
+  <StrictMode>
+    <Panel />
+  </StrictMode>,
+);

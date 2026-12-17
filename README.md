@@ -4,7 +4,14 @@ DevBrowser is a privacy-focused, AI-assisted desktop browser built on Electron, 
 
 ## Status
 
-Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Later phases are listed in [docs/ROADMAP.md](docs/ROADMAP.md).
+Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Phase 2 (privacy) is implemented: DevShield request blocking, incognito windows, a permission manager and a privacy settings page.
+
+## Features
+
+- DevShield: blocks requests that match filter lists (EasyList, EasyPrivacy, a malware list and your own lists or rules). Lists are downloaded on your computer when you press "Update now" or automatically once a day; none are bundled. Per-site and global switches, and a count of blocked requests per tab. It does not block every ad or tracker and does not hide page elements.
+- Incognito windows (Ctrl+Shift+N): separate in-memory storage, no history, download list or session restore; everything is cleared when the window closes.
+- Site permissions (camera, microphone, location, notifications, pop-ups, clipboard) with prompts and a page to review them.
+- Settings at `devbrowser://settings/privacy`: filter lists, Do Not Track / Global Privacy Control headers, clear browsing data, ask where to save downloads. Later phases are listed in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Prerequisites
 

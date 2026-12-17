@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { DevBrowserApi, OverlayApi, PageApi } from '../../shared/ipc/api';
+import type { DevBrowserApi, OverlayApi, PageApi, PanelApi } from '../../shared/ipc/api';
 
 declare global {
   interface Window {
@@ -7,7 +7,9 @@ declare global {
     devbrowser: DevBrowserApi;
     /** Exposed by electron/preload/overlay.ts (suggestion popup only). */
     devbrowserOverlay: OverlayApi;
-    /** Exposed by electron/preload/pages.ts, only on devbrowser://history|bookmarks|downloads|newtab. */
+    /** Exposed by electron/preload/panel.ts (shield popup / permission prompt only). */
+    devbrowserPanel: PanelApi;
+    /** Exposed by electron/preload/pages.ts, only on devbrowser://history|bookmarks|downloads|newtab|settings. */
     devbrowserPage: PageApi;
   }
 }

@@ -1,10 +1,17 @@
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, dialog, session, shell } from 'electron';
+import { app, dialog, net, session, shell } from 'electron';
 import { BrowserCore } from './browser/browser-core';
-import { openAndMigrate } from '../../database';
+import { NullDownloadRepository, openAndMigrate } from '../../database';
 import { MigrationError } from '../../database/migrate';
 import { importLegacySettings } from './browser/settings';
-import type { DownloadItemLike } from './downloads/download-service';
+import { DownloadService, type DownloadItemLike } from './downloads/download-service';
+import { PermissionManager, type PermissionPrompter } from './permissions/permission-manager';
+import { ClearDataService } from './privacy/clear-data-service';
+import { attachSessionPrivacy, isAttached, webContentsById } from './privacy/session-privacy';
+import { clearIncognitoSession, newIncognitoPartition } from './incognito/incognito-session';
+import type { ListFetch } from './shield/filter-list-service';
+import { CoreRegistry } from './windows/core-registry';
 import { createServices } from './services';
 import { registerIpcHandlers } from './ipc/handlers';
 import { buildUiCsp } from './security/csp';
@@ -50,7 +57,16 @@ async function main(): Promise<void> {
 
   // `core` exists only after the services; download changes reach the UI through this late binding.
   let core: BrowserCore | undefined;
+  const cores = new CoreRegistry<BrowserCore>();
+  // Permission prompts are shown by the window that owns the requesting tab.
+  const promptRouter: PermissionPrompter = {
+    ask: (req) => {
+      const owner = cores.forWebContents(webContentsById(req.wcId));
+      return owner ? owner.prompter.ask(req) : Promise.resolve(null);
+    },
+  };
   const services = createServices({
+    privacy: { fetch: listFetch(), prompter: promptRouter },
     db: opened.db,
     userDataDir: userData,
     partition: BROWSING_PARTITION,
@@ -58,42 +74,51 @@ async function main(): Promise<void> {
     downloads: {
       getDownloadsDir: () => app.getPath('downloads'),
       shell: { openPath: (p) => shell.openPath(p), showItemInFolder: (p) => shell.showItemInFolder(p) },
-      confirmOpenDangerous: async (name) => {
-        const { response } = await dialog.showMessageBox({
-          type: 'warning',
-          buttons: ['Open anyway', 'Cancel'],
-          defaultId: 1,
-          cancelId: 1,
-          message: `"${name}" is a program or script.`,
-          detail: 'Opening it can harm your computer. Only continue if you trust where it came from.',
-        });
-        return response === 0;
-      },
+      confirmOpenDangerous: (name) => confirmDangerous(name),
       onChange: () => core?.emitDownloads(),
     },
   });
   importLegacySettings(join(userData, 'settings.json'), services.settings, services.repos.searchEngines);
   services.downloads.reconcileOnStart();
+  const { privacy } = services;
 
-  // Every session gets download handling (browsing now, incognito sessions later). Non-persistent sessions
-  // never leave a database row.
+  // Every session gets download handling. A private window has its own in-memory DownloadService (no database).
+  const downloadServices = new WeakMap<Electron.Session, DownloadService>();
   const attachDownloads = (ses: Electron.Session): void => {
     ses.on('will-download', (_e, item) => {
-      services.downloads.handleWillDownload(item as unknown as DownloadItemLike, { persistent: ses.isPersistent() });
+      const target = downloadServices.get(ses) ?? services.downloads;
+      target.handleWillDownload(item as unknown as DownloadItemLike, { persistent: ses.isPersistent() });
     });
   };
   app.on('session-created', attachDownloads);
+
+  const privacyDeps = (permissions: PermissionManager) => ({ shield: privacy.shield, permissions, sendGpc: () => privacy.sendGpc() });
+
+  // Safety net for sessions nobody attached explicitly (default session, future workspace partitions): every web
+  // session gets DevShield, the GPC header and the permission handlers. Deferred so explicit attaches win.
+  app.on('session-created', (ses) => {
+    setImmediate(() => {
+      if (isAttached(ses)) return;
+      const persistent = ses.isPersistent();
+      hardenSession(ses, { stripElectronFromUserAgent: true });
+      const perms = persistent ? privacy.permissions : privacy.createIncognitoPermissions();
+      attachSessionPrivacy(ses, 'web', privacyDeps(perms), { incognito: !persistent });
+    });
+  });
 
   const uiSession = session.fromPartition(UI_PARTITION);
   const browsingSession = session.fromPartition(BROWSING_PARTITION);
   hardenSession(uiSession, { stripElectronFromUserAgent: false });
   hardenSession(browsingSession, { stripElectronFromUserAgent: true });
+  attachSessionPrivacy(uiSession, 'ui', privacyDeps(privacy.permissions), { incognito: false });
+  attachSessionPrivacy(browsingSession, 'web', privacyDeps(privacy.permissions), { incognito: false });
 
   const devOrigin = devServerUrl ? new URL(devServerUrl).origin : undefined;
   const uiCsp = buildUiCsp({ dev: isDev, ...(devOrigin ? { devServerOrigin: devOrigin } : {}) });
   const rendererDir = join(__dirname, '../renderer');
   installAppProtocol(uiSession, rendererDir, uiCsp);
-  installInternalPages(browsingSession, { rendererDir, backgroundPathFor: (f) => services.newtab.backgroundPathFor(f) });
+  const internalPages = { rendererDir, backgroundPathFor: (f: string) => services.newtab.backgroundPathFor(f) };
+  installInternalPages(browsingSession, internalPages);
   if (isDev) {
     // Dev server responses carry no CSP; apply the (dev-relaxed) policy to the UI session.
     uiSession.webRequest.onHeadersReceived((details, callback) => {
@@ -106,26 +131,101 @@ async function main(): Promise<void> {
   installGlobalGuards([trustedUiOrigin]);
 
   const overlayUrl = isDev && devServerUrl ? new URL('/overlay.html', devServerUrl).href : `${APP_ORIGIN}/overlay.html`;
-  core = new BrowserCore({
+  const panelUrl = isDev && devServerUrl ? new URL('/panel.html', devServerUrl).href : `${APP_ORIGIN}/panel.html`;
+  const baseOptions = {
     preloadPath: join(__dirname, '../preload/index.js'),
     overlayPreloadPath: join(__dirname, '../preload/overlay.js'),
+    panelPreloadPath: join(__dirname, '../preload/panel.js'),
     pagesPreloadPath: join(__dirname, '../preload/pages.js'),
     uiSession,
-    browsingSession,
-    browsingPartition: BROWSING_PARTITION,
     settings: services.settingsStore,
-    services,
     uiUrl,
     overlayUrl,
+    panelUrl,
+  };
+
+  /**
+   * Ctrl+Shift+N. A private window has its own unique in-memory partition (no `persist:` prefix), its own
+   * permission store (memory), download service (no database) and nothing it does reaches history, the session
+   * snapshot or the statistics. On close, storage and cache are cleared before the partition is dropped.
+   */
+  const openIncognitoWindow = (): void => {
+    const partition = newIncognitoPartition();
+    const ses = session.fromPartition(partition);
+    hardenSession(ses, { stripElectronFromUserAgent: true });
+    const permissions = privacy.createIncognitoPermissions();
+    attachSessionPrivacy(ses, 'web', privacyDeps(permissions), { incognito: true });
+    installInternalPages(ses, internalPages);
+    let priv: BrowserCore | undefined;
+    const downloads = new DownloadService({
+      repo: new NullDownloadRepository(),
+      exists: (p) => existsSync(p),
+      ensureDir: (p) => void mkdirSync(p, { recursive: true }),
+      getDownloadsDir: () => app.getPath('downloads'),
+      shell: { openPath: (p) => shell.openPath(p), showItemInFolder: (p) => shell.showItemInFolder(p) },
+      confirmOpenDangerous: (name) => confirmDangerous(name),
+      onChange: () => priv?.emitDownloads(),
+      askWhere: () => services.settings.get('downloads.ask_where'),
+    });
+    downloadServices.set(ses, downloads);
+    priv = new BrowserCore({
+      ...baseOptions,
+      browsingSession: ses,
+      browsingPartition: partition,
+      incognito: true,
+      services: { ...services, downloads },
+      privacy: { shield: privacy.shield, shieldSites: privacy.shieldSettings, permissions, popups: privacy.createPopupGate(() => permissions) },
+      openIncognitoWindow,
+      onClosed: () => {
+        if (priv) cores.remove(priv);
+        downloadServices.delete(ses);
+        void clearIncognitoSession(ses).then((err) => {
+          if (err) console.error('[incognito] cleanup failed:', err.message);
+        });
+      },
+    });
+    cores.add(priv);
+    void priv.start().catch((err: unknown) => console.error('[incognito] could not open window:', err instanceof Error ? err.message : err));
+  };
+
+  core = new BrowserCore({
+    ...baseOptions,
+    browsingSession,
+    browsingPartition: BROWSING_PARTITION,
+    incognito: false,
+    services,
+    privacy: {
+      shield: privacy.shield,
+      shieldSites: privacy.shieldSettings,
+      permissions: privacy.permissions,
+      popups: privacy.createPopupGate(() => privacy.permissions),
+    },
+    openIncognitoWindow,
   });
-  registerIpcHandlers(core, services.settingsStore, services, trustedUiOrigin);
+  cores.add(core);
+  const clearData = new ClearDataService({
+    history: services.history,
+    downloads: services.downloads,
+    session: browsingSession as unknown as ConstructorParameters<typeof ClearDataService>[0]['session'],
+  });
+  registerIpcHandlers(cores, services.settingsStore, services, trustedUiOrigin, clearData);
   const appCore = core;
 
   app.on('second-instance', () => {
+    if (appCore.window.isDestroyed()) return;
     if (appCore.window.isMinimized()) appCore.window.restore();
     appCore.window.focus();
   });
   app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', () => {
+    privacy.lists.stop();
+    privacy.recorder.dispose();
+  });
+
+  // DevShield: load cached lists (no network), then check for updates in the background.
+  await privacy.lists.init();
+  privacy.recorder.prune();
+  privacy.lists.start();
 
   await appCore.start();
   if (opened.recoveredFrom) {
@@ -135,6 +235,35 @@ async function main(): Promise<void> {
       detail: `Your previous data was kept at:\n${opened.recoveredFrom}`,
     });
   }
+}
+
+async function confirmDangerous(name: string): Promise<boolean> {
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: ['Open anyway', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    message: `"${name}" is a program or script.`,
+    detail: 'Opening it can harm your computer. Only continue if you trust where it came from.',
+  });
+  return response === 0;
+}
+
+/**
+ * Filter list downloads go through Electron's network stack (system proxy, certificate store). In an UNPACKAGED test
+ * run (DEVBROWSER_TEST=1) `DEVBROWSER_TEST_LISTS` may map list URLs to local fixture files; a packaged app ignores it.
+ */
+function listFetch(): ListFetch {
+  const testMap = !app.isPackaged && process.env['DEVBROWSER_TEST'] === '1' ? process.env['DEVBROWSER_TEST_LISTS'] : undefined;
+  if (testMap) {
+    const map = JSON.parse(testMap) as Record<string, string>;
+    return async (url) => {
+      const file = map[url];
+      if (!file) return new Response('not found', { status: 404 }) as never;
+      return new Response(readFileSync(file), { status: 200, headers: { 'content-type': 'text/plain', etag: '"test"' } }) as never;
+    };
+  }
+  return (url, init) => net.fetch(url, { headers: init.headers, signal: init.signal, redirect: 'follow' }) as never;
 }
 
 main().catch((err: unknown) => {

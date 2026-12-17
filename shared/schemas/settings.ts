@@ -26,6 +26,8 @@ export const SETTINGS_SCHEMAS = {
   'newtab.speed_dial': z.array(SpeedDialEntrySchema).max(SPEED_DIAL_MAX),
   'newtab.background': z.object({ file: z.string().regex(BACKGROUND_FILE_PATTERN), name: z.string().max(256) }).strict().nullable(),
   'meta.legacy_settings_imported': z.boolean(),
+  'privacy.send_gpc': z.boolean(),
+  'downloads.ask_where': z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMAS;
@@ -38,6 +40,8 @@ export const SETTING_DEFAULTS: { [K in SettingKey]: SettingValue<K> } = {
   'newtab.speed_dial': [],
   'newtab.background': null,
   'meta.legacy_settings_imported': false,
+  'privacy.send_gpc': true,
+  'downloads.ask_where': false,
 };
 
 export function isSettingKey(key: string): key is SettingKey {

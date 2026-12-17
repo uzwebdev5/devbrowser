@@ -1,0 +1,7 @@
+[Adblock Plus 2.0]
+! Title: DevBrowser test fixture - trackers (hand-written, not a real list)
+! Version: 202612170002
+||tracker.fixture.test^
+||pixel.fixture.test^$image,third-party
+||tracker.localhost^
+@@||tracker.fixture.test/ok-from-trackers^

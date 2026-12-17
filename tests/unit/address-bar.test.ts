@@ -49,8 +49,9 @@ describe('resolveInput: URL vs search', () => {
   });
   it('allows known internal pages only', () => {
     expect(url('devbrowser://newtab')).toBe('devbrowser://newtab');
+    expect(url('devbrowser://settings/privacy')).toBe('devbrowser://settings/privacy');
     expect(url('devbrowser://app/index.html')).toBe('invalid:blocked-scheme');
-    expect(url('devbrowser://settings')).toBe('invalid:blocked-scheme');
+    expect(url('devbrowser://nonexistent')).toBe('invalid:blocked-scheme');
   });
 });
 

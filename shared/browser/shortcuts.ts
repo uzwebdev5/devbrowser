@@ -21,7 +21,8 @@ export type ShortcutCommand =
   | 'bookmark-page'
   | 'open-history'
   | 'open-downloads'
-  | 'open-bookmarks';
+  | 'open-bookmarks'
+  | 'new-incognito-window';
 
 export interface KeyInput {
   type: string;
@@ -54,6 +55,7 @@ export function matchShortcut(input: KeyInput): ShortcutCommand | null {
     if (key === 't') return 'reopen-closed-tab';
     if (key === 'r') return 'reload';
     if (key === 'o') return 'open-bookmarks';
+    if (key === 'n') return 'new-incognito-window';
     if (key === '+' || key === '=') return 'zoom-in';
     return null;
   }

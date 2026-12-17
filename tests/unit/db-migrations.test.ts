@@ -27,7 +27,7 @@ describe('migrations', () => {
   it('creates the full Phase 1 schema on a fresh database', () => {
     const db = openMemoryDatabase();
     expect(tables(db)).toEqual(
-      ['bookmark_folders', 'bookmarks', 'browser_settings', 'downloads', 'history', 'schema_migrations', 'search_engines', 'tabs', 'workspaces'].sort(),
+      ['blocked_requests', 'bookmark_folders', 'bookmarks', 'browser_settings', 'downloads', 'filter_lists', 'history', 'permissions', 'schema_migrations', 'search_engines', 'shield_settings', 'tabs', 'workspaces'].sort(),
     );
     expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
@@ -58,7 +58,8 @@ describe('migrations', () => {
   });
 
   it('refuses a modified applied migration (checksum mismatch)', () => {
-    const db = openMemoryDatabase();
+    const db = new Database(':memory:');
+    runMigrations(db, [MIGRATIONS[0] as Migration]);
     const tampered: Migration[] = [{ ...(MIGRATIONS[0] as Migration), sql: `${(MIGRATIONS[0] as Migration).sql}\n-- edited` }];
     expect(() => runMigrations(db, tampered)).toThrow(MigrationError);
     expect(() => runMigrations(db, tampered)).toThrow(/checksum/);

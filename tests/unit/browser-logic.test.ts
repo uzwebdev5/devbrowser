@@ -33,7 +33,8 @@ describe('keyboard shortcuts (SPEC section 4, Part A)', () => {
     expect(ctrl('O', true)).toBe('open-bookmarks');
   });
   it('does not claim unrelated or later-phase keys', () => {
-    expect(ctrl('N', true)).toBeNull();
+    expect(ctrl('N', true)).toBe('new-incognito-window');
+    expect(ctrl('Q', true)).toBeNull();
     expect(ctrl('c')).toBeNull();
     expect(matchShortcut(key('t'))).toBeNull();
     expect(matchShortcut(key('t', { control: true, alt: true }))).toBeNull();

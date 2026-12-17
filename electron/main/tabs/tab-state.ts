@@ -94,6 +94,9 @@ export class TabState {
       zoom: DEFAULT_ZOOM,
       security: securityKindForUrl(url),
       bookmarked: false,
+      blocked: 0,
+      shieldOn: true,
+      popupsBlocked: 0,
       openerTabId: opts.openerTabId ?? null,
       lastActiveAt: this.now(),
     };
@@ -235,5 +238,8 @@ function toDto(t: TabRecord): TabDto {
     zoom: t.zoom,
     security: t.security,
     bookmarked: false,
+    blocked: t.blocked,
+    shieldOn: t.shieldOn,
+    popupsBlocked: t.popupsBlocked,
   };
 }

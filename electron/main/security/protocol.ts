@@ -48,7 +48,9 @@ export function installAppProtocol(uiSession: Session, rendererDir: string, uiCs
 }
 
 /** Internal page hosts that are backed by a bundled React entry (`<host>.html` in the renderer output). */
-export const BUNDLED_PAGE_HOSTS: readonly string[] = ['newtab', 'history', 'bookmarks', 'downloads'];
+export const BUNDLED_PAGE_HOSTS: readonly string[] = ['newtab', 'history', 'bookmarks', 'downloads', 'settings'];
+/** Client-side routes of the settings page (one HTML entry, the route is picked from the path). */
+const SETTINGS_ROUTES = new Set(['/', '', '/privacy', '/permissions']);
 const STATIC_ASSET_EXT = new Set(['js', 'css', 'woff2', 'woff', 'svg', 'png', 'map']);
 
 export interface InternalPagesOptions {
@@ -78,7 +80,7 @@ export function installInternalPages(browsingSession: Session, opts: InternalPag
     if (!BUNDLED_PAGE_HOSTS.includes(host)) return new Response('Not found', { status: 404, headers: SECURITY_HEADERS });
 
     try {
-      if (url.pathname === '/' || url.pathname === '') {
+      if (url.pathname === '/' || url.pathname === '' || (host === 'settings' && SETTINGS_ROUTES.has(url.pathname.replace(/\/+$/, '')))) {
         return htmlResponse(await readFile(join(opts.rendererDir, `${host}.html`), 'utf8'));
       }
       if (host === 'newtab' && url.pathname.startsWith('/background/')) {

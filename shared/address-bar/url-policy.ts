@@ -6,7 +6,7 @@ export const MAX_URL_LENGTH = 8192;
 export const WEB_SCHEMES: readonly string[] = ['http:', 'https:'];
 
 /** Internal pages a tab may show. `app` (the chrome UI) is deliberately NOT here. */
-export const INTERNAL_PAGE_HOSTS: readonly string[] = ['newtab', 'error', 'history', 'bookmarks', 'downloads'];
+export const INTERNAL_PAGE_HOSTS: readonly string[] = ['newtab', 'error', 'history', 'bookmarks', 'downloads', 'settings'];
 
 export const INTERNAL_SCHEME = 'devbrowser:';
 export const NEW_TAB_URL = 'devbrowser://newtab';
