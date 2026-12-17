@@ -1,0 +1,275 @@
+# DevBrowser Architecture
+
+Status: design. API names reflect my knowledge of Electron; items marked **[verify]** must be checked against the installed Electron version's docs before use (spec section 2: verify before implementation).
+
+## 1. Process model
+
+```mermaid
+flowchart LR
+  subgraph Main["Main process (Node, privileged)"]
+    CORE[Browser Core / LayoutManager]
+    TM[TabManager]
+    WS[WorkspaceManager]
+    SES[SessionManager]
+    SH[DevShield]
+    V[DevVault]
+    AI[DevAI]
+    TR[DevTranslate]
+    VPN[DevVPN]
+    DB[(SQLite via repositories)]
+    IPC[IPC Registry: allowlist + zod + sender check]
+  end
+  subgraph Chrome["Chrome UI renderer (React, devbrowser://app)"]
+    UI[Tab strip, toolbar, address bar, panels]
+  end
+  subgraph Overlay["Overlay renderer (popups/menus)"]
+    OV[Dropdowns, shield popup, autocomplete]
+  end
+  subgraph Tabs["Per-tab WebContentsView (sandboxed, untrusted)"]
+    T1[Tab 1 + content-script preload]
+    T2[Tab N]
+  end
+  subgraph Internal["Internal pages (devbrowser://newtab, settings, history...)"]
+    NT[React entries + internal preload]
+  end
+  UI <-->|typed IPC| IPC
+  OV <-->|typed IPC| IPC
+  NT <-->|typed IPC, narrower contract| IPC
+  T1 -.->|minimal contentscript channels, origin-checked| IPC
+  IPC --> CORE & TM & WS & SH & V & AI & TR & VPN
+  CORE & TM & WS & SH & V & AI & TR & VPN --> DB
+```
+
+| Process | Privilege | Preload | Notes |
+|---|---|---|---|
+| Main | full Node | n/a | Only place with DB, keys, network for AI/translate/lists/VPN, filesystem |
+| Chrome UI renderer | none (no Node) | `chrome-preload` exposing `window.devbrowser` typed API | Loaded from `devbrowser://app/` in prod, Vite dev server in dev only |
+| Overlay renderer | none | same preload, smaller contract | Separate view so HTML can draw above native page views |
+| Tab views | none, untrusted | `tab-preload` (content-script): no `contextBridge` exposure to page main world; uses `ipcRenderer.send` on 3 allowlisted channels | `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, `webSecurity` default |
+| Internal pages | none | `internal-preload` per page group (newtab, settings) | Only reachable on `devbrowser://` origin; never exposed to http(s) origins |
+
+Windows: use `BaseWindow` (**[verify]** available in current Electron; introduced to host `WebContentsView`s without a default web contents) and add children with `win.contentView.addChildView(view)`. Fallback if BaseWindow limitations appear: `BrowserWindow` plus `win.contentView.addChildView`. Do not use `BrowserView` (deprecated), `<webview>`, or iframes.
+
+## 2. Window layout: React UI plus WebContentsViews in one window
+
+Native `WebContentsView`s are composited above the window's own web contents; HTML cannot draw over them. So the window is a stack of views, owned by `LayoutManager` in main:
+
+```
+BaseWindow.contentView (bottom to top, z-order = child add order)
+  1. chromeView   WebContentsView  full window; React draws tab strip, toolbar, side panels; leaves a transparent hole where page content sits
+  2. tabView(s)   WebContentsView  only the active one is attached, bounds = content rect
+  3. sidePanelView (optional) WebContentsView  right-side AI/bookmarks panel (own renderer entry), bounds = right strip
+  4. overlayView  WebContentsView  transparent, covers window while a popup/menu is open, else removed/zero-size
+```
+
+- Bounds are computed in main from layout inputs reported by chrome UI (`layout:insets {top, left, right, bottom}` — toolbar height varies with bookmarks bar, find bar, sidebar width). Main applies `view.setBounds` on window `resize`, `maximize`, fullscreen, DPI change. Single source of truth for geometry = LayoutManager; renderers never compute screen coordinates for views.
+- Popups (menus, address-bar autocomplete, DevShield popup, permission prompts): chrome UI asks main to `overlay:open {kind, anchorRect, props}`. Main attaches overlayView on top, forwards props, and removes it on `overlay:close`, on Escape, on blur, or on outside click (overlay full-size transparent area receives clicks and closes). Alternative considered: shrink tab view while popup is open (jank, rejected).
+- Fullscreen (HTML5 fullscreen): tab view fills the window; chromeView hidden; exit on Esc handled by `enter-html-full-screen`/`leave-html-full-screen` events.
+- Focus: page views take keyboard focus; chrome shortcuts must work anyway. Register shortcuts in main through `webContents.on('before-input-event')` on every tab view, chrome view and overlay view, plus menu accelerators; dispatch to one `CommandRegistry`. Avoid `globalShortcut` (system-wide, wrong).
+- Title bar: custom frameless (`titleBarStyle: 'hidden'` with `titleBarOverlay` on Windows **[verify]**) so React renders tabs in the title area; draggable regions via `-webkit-app-region: drag`. Windows snap layouts and system buttons depend on overlay: test on real Windows.
+- Incognito window = separate BaseWindow with same structure and a distinct visual treatment.
+
+## 3. Tab manager
+
+State per tab (main-owned, `TabRecord`): `id`, `windowId`, `workspaceId`, `partition`, `url`, `title`, `faviconUrl`, `loading`, `canGoBack`, `canGoForward`, `pinned`, `audible`, `muted`, `zoom`, `security {kind: secure|insecure|internal|error, certInfo?}`, `discarded`, `lastActiveAt`, `openerTabId?`, `incognito`.
+
+- Each tab owns exactly one `WebContentsView` (created lazily) built by `TabViewFactory` with the hardened `webPreferences` (see SECURITY.md) and the session for its partition.
+- Creation: `create({url, workspaceId, activate, openerTabId})` -> allocate id, create view, attach WebContents event listeners (`did-start-loading`, `did-stop-loading`, `page-title-updated`, `page-favicon-updated`, `did-navigate`, `did-navigate-in-page`, `render-process-gone`, `audio-state-changed`, `context-menu`, `found-in-page`, etc. **[verify]** names), load URL. Emit `tab:created`.
+- Close: remove view from contentView, remove listeners, call `webContents.close()` **[verify]** (webContents of a removed view is not destroyed automatically; explicit close is required to avoid leaks), push `{url, title, position, navHistory[last 10]}` onto closed-tab stack (non-incognito only, cap 25), emit `tab:closed`. Activate neighbor by opener-then-recent rule.
+- Activate: detach current view, attach target (re-create if discarded), `focus()`, update layout. Switching must not reload.
+- Reorder/drag: chrome UI sends `tab:move {tabId, toIndex}`; drag-out-to-new-window = `tab:detach` (Phase 1 stretch; transfers URL only, not live view, in v1).
+- Pin: pinned tabs sorted first, not closable by Ctrl+W without confirm, exempt from discard.
+- Duplicate: new tab same URL (+ nav history via `navigationHistory.restore` **[verify]**, else URL only).
+- Restore closed: pop stack. Restore previous session: see crash recovery.
+- Popups: `setWindowOpenHandler` on each tab: allowed (user-gesture `target=_blank`, window.open from gesture) -> new tab with `openerTabId`, action `deny` for the native window and we create our own tab; blocked popup -> badge in address bar, recorded in permissions (`popups`). Never create unmanaged BrowserWindows from web content.
+- Zoom: `webContents.setZoomLevel` per origin; persisted per host in settings (Chromium partitions zoom by host in the session already; we persist only if we reset it). **[verify]** behaviour under custom partitions.
+- Find: `webContents.findInPage` / `stopFindInPage`, results via `found-in-page`.
+
+### Inactive tab resource management
+Policy (settings-controlled, defaults conservative):
+1. Background: `backgroundThrottling` stays true (default) for hidden views; detached views are throttled by Chromium. Do not set false.
+2. Discard (free renderer, keep tab entry): after N minutes (default 30) inactive AND system memory pressure OR tab count over threshold. A tab is **never** discarded if: active, pinned, audible, downloading/uploading, has an open permission use (camera/mic/screen share), has unsaved form input (detected by content script `beforeunload` / dirty-form flag), is in a DevTools session, or is the only tab of a window. Spec: "do not silently destroy active sessions".
+3. Discard action: persist `{url, title, favicon, scroll?, navHistory}` to `tabs`, `webContents.close()`, set `discarded=true`, show dimmed tab. Cookies/storage live in the session partition, so login state survives; only in-memory page state is lost. Discarded tabs are visibly marked; reload on activation.
+4. Cap: configurable max live renderer count; show a hint rather than silently dropping when exceeded.
+5. Measurement: `app.getAppMetrics()` per-process memory sampled every 60 s only while window visible; no background polling otherwise.
+
+## 4. Session / partition model
+
+| Context | Electron session | Persistent | Notes |
+|---|---|---|---|
+| Chrome/internal UI | `session.fromPartition('persist:devbrowser-ui')` **[verify naming]**, serves `devbrowser://` | yes (not user data) | Never used for web content. Do not use `session.defaultSession` for browsing |
+| Default browsing (non-isolated workspaces) | `persist:default` | yes | Shared by all workspaces with `isolated=0` |
+| Isolated workspace `<id>` | `persist:ws-<id>` | yes | Own cookies, localStorage, IndexedDB, cache, permissions decisions in our DB keyed by workspace |
+| Incognito window | `incognito-<uuid>` (no `persist:` prefix = in-memory) | no | One per incognito window; on window close: `clearStorageData()`, `clearCache()`, `clearAuthCache()`, `closeAllConnections()` **[verify]** then drop reference. Never written to history, downloads history, blocked_requests rows, tabs, session restore, AI conversation storage (unless user opts in), translation history |
+
+- `SessionManager.get(partitionName)` is the only factory; on first use of a session it runs `hardenSession(session)` once: permission request/check handlers, `setDevicePermissionHandler`, `setDisplayMediaRequestHandler`, certificate-error policy, `webRequest` single dispatcher (Shield + HTTPS-upgrade + header policy), download handler `will-download`, user agent policy (strip Electron token so sites work: `session.setUserAgent`), spellcheck, `setPermissionRequestHandler` default deny.
+- A workspace chooses `isolated` at creation; changing it later moves no data (documented; tabs reopen under the new partition).
+- Deleting an isolated workspace: confirm, close its tabs, `session.clearStorageData()`, `clearCache()`, then remove partition directory on next start (partition dir lives in userData `Partitions/ws-<id>`; deletion while in use is unsafe **[verify]**).
+- Cookies are never copied between partitions.
+- Per-workspace proxy/VPN: out of scope; VPN is system level.
+
+## 5. Typed IPC design
+
+Goals: no arbitrary channel access, every payload validated at runtime, requests and event streams both typed, sender authenticated.
+
+### Contract
+`shared/ipc/contract.ts` is the single source of truth:
+
+```ts
+// sketch, not final code
+export const invokeContract = {
+  'tabs:create':   { req: z.object({ url: z.string().max(8192).optional(), workspaceId: Id.optional(), activate: z.boolean().default(true) }),
+                     res: TabDto, access: ['chrome'] },
+  'vault:unlock':  { req: z.object({ password: z.string().min(1).max(1024) }), res: VaultStatus, access: ['chrome'] },
+  ...
+} as const;
+export const eventContract = {
+  'tabs:updated':   { payload: TabDto, access: ['chrome','overlay'] },
+  'ai:stream':      { payload: z.object({ requestId: Id, delta: z.string().optional(), done: z.boolean().optional(), error: ErrorDto.optional() }), access: ['chrome','sidepanel'] },
+} as const;
+```
+Naming: `domain:action`, kebab-free, lowercase. Channels exist only if declared. `access` lists which **surface** may call (chrome, overlay, sidepanel, internal:newtab, internal:settings, contentscript).
+
+### Main side
+`IpcRegistry.handle(channel, handler)`:
+1. Channel must be in `invokeContract` (compile-time via types, runtime via map lookup).
+2. Identify the sender: `event.sender` must be a registered webContents with a known `surface` (WeakMap populated at view creation). Unknown sender -> reject.
+3. Check `event.senderFrame` (**[verify]** property) is the main frame, and its URL origin equals the surface's expected origin (`devbrowser://app` etc.). Subframes of web pages and navigated-away views are rejected. (Check at call time, not just at creation, because a view can navigate.)
+4. `access` includes surface; else reject.
+5. `zod.parse(payload)` (strict objects, size limits). Failure -> structured `IpcError{code:'INVALID_ARGUMENT'}`; never throw raw errors to the renderer.
+6. Run handler; wrap result as `{ok:true,data}|{ok:false,error:{code,message}}`. Internal details logged in main only.
+7. Optional rate limit per channel (e.g., `vault:unlock` attempts back off exponentially).
+
+### Preload
+```ts
+// pseudo
+contextBridge.exposeInMainWorld('devbrowser', {
+  tabs:  { create: (r) => invoke('tabs:create', r), ... },   // generated from contract per surface
+  on:    (event, cb) => subscribe(event, cb)                  // returns unsubscribe; event in allowlist
+});
+```
+- Generated per surface from the contract; no generic `invoke(channel)` exported to the page. The preload holds the channel allowlist as a literal set and checks it again.
+- Do not expose `ipcRenderer` or events with `IpcRendererEvent` objects (leaks sender). Strip event, pass payload only.
+- Preload built as sandbox-compatible bundle (sandboxed preloads can only `require` a few Electron modules: `contextBridge`, `ipcRenderer`, `webFrame`, etc. **[verify]**); no Node `fs`.
+
+### Streams and long operations
+- Request/response for commands. For streams (AI tokens, downloads progress, VPN status, filter-list update progress): renderer calls `x:start` which returns `requestId`; main emits `x:stream {requestId,...}` events to that single webContents; cancel via `x:cancel {requestId}`. Main keeps `AbortController` per request and aborts on cancel, on renderer navigation/destroy, and on timeout.
+- Backpressure: coalesce high-rate events (progress, tab loading) at max ~10 Hz in main.
+
+### Content-script channels (tab views)
+Three send-only channels: `cs:form-detected` (autofill candidate fields metadata, no values), `cs:page-extract-result` (response to main's request), `cs:dirty-state`. Main validates `senderFrame` origin against the frame's actual URL and tab id; payload size-capped. Content script never receives secrets except on explicit main-initiated fill (see SECURITY.md). **[verify]** whether `webContents.executeJavaScriptInIsolatedWorld` or `WebFrameMain` offers an isolated world from main; if not, use the preload content script path (preferred anyway).
+
+## 6. Module boundaries and dependency rules
+
+```
+shared/        (types, zod schemas, constants)   <- imported by all, imports nothing
+database/      (connection, migrations, repositories) <- imported only by main services
+electron/main/<module>/   service + interface + events, imports shared + database repos + other modules' *interfaces* only
+electron/main/ipc/        thin adapters: contract handler -> service call (no business logic)
+electron/preload/         generated API + validation
+src/                      renderer; imports shared types only; never imports electron/ or database/
+```
+Enforced with ESLint `no-restricted-imports` / `import/no-restricted-paths` and a Vitest "architecture" test scanning import graphs.
+
+Module communication: service interfaces injected in `app.ts`; async notifications via a typed `EventBus` (e.g., `tab:navigated` consumed by HistoryService, DevShield stats reset; `workspace:switched`; `vault:locked`). No module reaches into another's tables; each repository belongs to one module. DevVPN does not import Browser Core.
+
+## 7. Data flow diagrams
+
+### Address bar to page load
+```mermaid
+sequenceDiagram
+  participant UI as Chrome UI
+  participant IPC as IpcRegistry
+  participant BC as BrowserCore
+  participant TM as TabManager
+  participant SH as DevShield
+  participant H as HistoryService
+  UI->>IPC: tabs:navigate {tabId, input}
+  IPC->>IPC: validate sender + zod
+  IPC->>BC: navigate(tabId,input)
+  BC->>BC: resolveInput (url | search via default engine)
+  BC->>BC: policy check (scheme allowlist, no javascript:)
+  BC->>TM: loadURL(view)
+  TM-->>SH: request via session.webRequest.onBeforeRequest
+  SH-->>TM: allow / cancel (+stats)
+  TM-->>UI: tab:updated (loading, title, favicon)
+  TM-->>H: tab:navigated (non-incognito) -> record visit
+```
+
+### Autofill (see SECURITY.md for rules)
+```mermaid
+sequenceDiagram
+  participant P as Page (content script)
+  participant M as Main
+  participant V as Vault
+  P->>M: cs:form-detected {fields meta}
+  M->>M: derive frame origin from senderFrame (not from payload)
+  M->>V: candidates(origin) [locked -> prompt unlock in chrome UI]
+  M-->>UI: show fill suggestion (chrome UI, not page)
+  UI->>M: vault:fill {tabId, entryId} (user gesture in chrome UI)
+  M->>V: decrypt entry; re-verify origin vs live frame URL
+  M->>P: fill {username,password} to isolated-world script
+```
+
+### AI request
+```mermaid
+sequenceDiagram
+  participant UI as AI panel
+  participant M as Main
+  participant C as ConsentService
+  participant X as Content extractor
+  participant A as Provider adapter
+  UI->>M: ai:send {conversationId, prompt, scope: page|selection|none}
+  M->>C: consent(provider, scope, origin)? (shows exact payload preview if not granted)
+  C-->>M: granted/denied
+  M->>X: extract(tabId, scope) -> sanitized text, size-limited
+  M->>A: stream(request) with AbortController (key from safeStorage, main only)
+  A-->>M: tokens
+  M-->>UI: ai:stream {delta}
+  M->>M: persist messages (not for incognito unless opted in)
+```
+
+### Filter-list update
+fetch (main, https only, size and time limits) -> verify content-type/size -> parse in worker (`worker_threads`) into compact index -> validate rule count and error rate (reject list if > X% invalid) -> write to cache file `userData/filters/<id>/<version>.bin` + `filter_lists` row -> atomic swap of active matcher -> keep previous version for rollback. Downloaded content is data only; never `eval`'d.
+
+## 8. Error handling
+
+- Error type `AppError{code, message, cause?, userMessage?}`; codes enumerated in `shared/constants/errors.ts` (`INVALID_ARGUMENT`, `NOT_FOUND`, `FORBIDDEN`, `VAULT_LOCKED`, `PROVIDER_NOT_CONFIGURED`, `PROVIDER_UNAVAILABLE`, `RATE_LIMITED`, `CANCELLED`, `NETWORK`, `TIMEOUT`, `DB`, `INTERNAL`).
+- IPC returns `{ok:false,error}`; renderer shows state (loading, error, retry, not-configured). No swallowed errors; no placeholder data on failure.
+- Main process: `process.on('uncaughtException'/'unhandledRejection')` log + show non-fatal notice; never exit silently. Logging via file logger with secret redaction (no URLs with tokens, no vault fields, no API keys, no page content); rotated, local only.
+- Tab load failures: `did-fail-load` -> internal error page `devbrowser://error?code=&url=` (cert errors, DNS, offline), with retry. Cert errors: default deny; interstitial with explicit per-host, session-scoped, non-persistent override ("proceed anyway") — not available for HSTS hosts.
+- DB errors: transactions roll back; migration failure aborts startup with backup restore prompt (see DATABASE.md).
+
+## 9. Crash recovery and session restore
+
+- **Renderer crash**: `render-process-gone` (not deprecated `crashed`) on a tab -> mark tab `crashed`, show "Aw, snap" page with reload; other tabs unaffected. Repeated crash loop (3 in 60 s) stops auto-reload.
+- **GPU/utility crash**: `app.on('child-process-gone')` -> log; if GPU repeatedly fails, offer to restart with hardware acceleration disabled (setting; requires restart).
+- **App crash / kill**: write session snapshot to `tabs` table (and `workspace_tabs` on explicit save) debounced (2 s after any structural change) and on `before-quit`. A `clean_shutdown` flag in `browser_settings` set to `0` right after startup and `1` in orderly shutdown. If startup sees `0`: show "DevBrowser closed unexpectedly. Restore tabs?" (never silently reopen, never restore incognito).
+- Restore previous session setting: `startup = newtab | continue | specific`. `continue` restores last session regardless of crash.
+- DB: SQLite WAL mode, `synchronous=NORMAL`; pre-migration file backup; integrity check (`PRAGMA quick_check`) after unclean shutdown; corrupted DB -> rename to `.corrupt-<ts>`, start fresh, tell the user.
+- Single instance: `app.requestSingleInstanceLock()`; second launch forwards URL/args to the first instance.
+
+## 10. Other architecture notes
+
+- **Internal pages / protocol**: `protocol.registerSchemesAsPrivileged([{scheme:'devbrowser', privileges:{standard:true, secure:true, supportFetchAPI:true}}])` before `app.ready`; serve with `protocol.handle` (not deprecated `registerFileProtocol` etc.) from packaged assets with path normalization (reject `..`, absolute, encoded traversal), CSP and security headers set in the response. Favicons for UI: `devbrowser://favicon/<hash>` served from a main-side cache so the chrome UI needs no remote `img-src`.
+- **Downloads**: `session.on('will-download')`; sanitize filename (strip path separators, reserved Windows names, trailing dots/spaces, length), default folder from `app.getPath('downloads')`, collision suffixing, no auto-open of executables; pause/resume use `DownloadItem.pause/resume` where `canResume()`; persisted in `downloads` and reconciled on restart (in-progress -> `interrupted`, resume via `session.createInterruptedDownload` **[verify]** when URL/etag available).
+- **Reader mode / screenshot**: reader: extract with content script, sanitize, render in internal page `devbrowser://reader` (no scripts from source). Screenshot: `webContents.capturePage()` -> PNG buffer -> `dialog.showSaveDialog` -> write in main.
+- **Theme**: CSS variables, `nativeTheme.themeSource` for system sync; stored in settings.
+- **Build artifacts**: electron-vite (if approved, D2) emits `out/main`, `out/preload`, `out/renderer/<entry>`; electron-builder packs to ASAR with native modules unpacked; Electron fuses flipped at package time (see SECURITY.md).
+- **Testing hooks**: a `DEVBROWSER_TEST=1` main-side test API (compiled out of production builds) for E2E to inspect tab/session state.
+
+## 11. Decisions pending owner review
+
+Made during Phase 1A (core shell) where the approved docs were silent. Each is the most conservative option and easy to reverse.
+
+1. **App menu and tab context menu are native `Menu.popup()` menus**, not HTML. The overlay view (section 2) is not built yet, and an HTML dropdown would render under the page view. Native menus draw above everything and carry the theme / search-engine radio items. Revisit when the overlay view lands (needed anyway for address-bar autocomplete in Part B).
+2. **Closing the last tab opens a fresh New Tab instead of closing the window/app.** Avoids accidental data loss; Chrome-style "close window" can be added with the session-restore work.
+3. **Bare domains typed in the address bar get `https://`** (localhost, IPs, `.local` get `http://`). No HTTP fallback yet; that belongs with the Phase 2 HTTPS-upgrade policy.
+4. **Settings (theme, search engine) persist in `userData/settings.json`** behind a `SettingsStore` interface until the SQLite `SettingsService` exists (Part B). Same keys will move to `browser_settings`.
+5. **Chrome UI CSP allows `img-src https: http: data:`** because tab favicons are remote images until the `devbrowser://favicon/` cache protocol is built. Scripts remain `'self'` only; `connect-src 'none'` in production.
+6. **Only the `fullscreen` permission is granted** (http/https requesters); every other permission, device access and display capture is denied. Needed for HTML5 video fullscreen; the full permission manager is Phase 2.
+7. **Pinned tabs ask for confirmation when closed via Ctrl+W or the context menu**; the tab's own close button is hidden on pinned tabs.
+8. **Popup rate limit**: at most 5 page-opened tabs per 3 seconds across the window; excess `window.open` calls are silently denied (no blocked-popup badge yet; Phase 2).
+9. **Extra shortcuts beyond SPEC section 4**: F5 (reload), F11 (fullscreen), Alt+Left/Right (back/forward). Ctrl+D/H/J/Shift+N are deliberately unregistered until their features exist.
+10. **Duplicate tab copies the URL only**, not session history (`navigationHistory.restore` not used yet).
+11. **Window title bar** uses `titleBarStyle: 'hidden'` + `titleBarOverlay` (native min/max/close). Verified rendering under Xvfb on Linux only; must be checked on Windows 10/11 (DPI, snap layouts).

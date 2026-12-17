@@ -1,0 +1,63 @@
+import { useEffect, useRef } from 'react';
+import { FindBar } from '../components/FindBar';
+import { TabStrip } from '../components/TabStrip';
+import { Toolbar } from '../components/Toolbar';
+import { selectActiveTab, useBrowserStore } from '../stores/browser-store';
+
+/** Space reserved on the right of the tab strip for the native window controls overlay. */
+const WINDOW_CONTROLS_WIDTH = 140;
+
+export function App() {
+  const headerRef = useRef<HTMLDivElement>(null);
+  const findOpen = useBrowserStore((s) => s.findOpen);
+  const fullscreen = useBrowserStore((s) => s.fullscreen);
+  const tab = useBrowserStore(selectActiveTab);
+  const loading = tab?.loading ?? false;
+
+  // Subscribe to main-owned state.
+  useEffect(() => {
+    const api = window.devbrowser;
+    const store = useBrowserStore.getState();
+    const offs = [
+      api.on('tabs:state', (s) => store.setTabs(s.tabs, s.activeId, s.canReopenClosed)),
+      api.on('find:result', (r) => store.setFindResult(r)),
+      api.on('window:state', (w) => store.setFullscreen(w.fullscreen)),
+      api.on('settings:changed', (s) => store.setSettings(s)),
+      api.on('ui:command', (c) => {
+        if (c === 'focus-address') useBrowserStore.getState().requestAddressFocus();
+        else useBrowserStore.getState().openFind();
+      }),
+    ];
+    api.tabs.list().then((s) => store.setTabs(s.tabs, s.activeId, s.canReopenClosed)).catch(console.error);
+    api.settings.get().then((s) => store.setSettings(s)).catch(console.error);
+    return () => offs.forEach((off) => off());
+  }, []);
+
+  // Report the chrome height to main, which owns view geometry.
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const report = (): void => {
+      window.devbrowser.layout.setInsets(Math.ceil(el.getBoundingClientRect().height)).catch(console.error);
+    };
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    report();
+    return () => ro.disconnect();
+  }, []);
+
+  return (
+    <div ref={headerRef} className="relative flex flex-col bg-bg" data-testid="chrome-header">
+      <div className="drag flex h-[38px] items-end bg-bg" style={{ paddingRight: fullscreen ? 0 : WINDOW_CONTROLS_WIDTH }}>
+        <TabStrip />
+      </div>
+      <Toolbar />
+      {findOpen && <FindBar />}
+      {loading && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">
+          <div className="load-bar h-full w-1/3 bg-gradient-to-r from-primary to-secondary" />
+        </div>
+      )}
+    </div>
+  );
+}
