@@ -58,6 +58,7 @@ export class SessionService {
 export class SessionWriter {
   private timer: NodeJS.Timeout | null = null;
   private pending: { tabs: TabDto[]; activeId: string | null } | null = null;
+  private closed = false;
 
   constructor(
     private readonly service: SessionService,
@@ -66,6 +67,7 @@ export class SessionWriter {
   ) {}
 
   schedule(tabs: TabDto[], activeId: string | null): void {
+    if (this.closed) return;
     this.pending = { tabs, activeId };
     if (this.timer) return;
     this.timer = setTimeout(() => {
@@ -78,6 +80,12 @@ export class SessionWriter {
   saveNow(tabs: TabDto[], activeId: string | null): void {
     this.pending = { tabs, activeId };
     this.flush();
+  }
+
+  /** Final write: saves this snapshot, then ignores every later schedule (teardown must not overwrite it). */
+  closeWith(tabs: TabDto[], activeId: string | null): void {
+    this.saveNow(tabs, activeId);
+    this.closed = true;
   }
 
   flush(): void {

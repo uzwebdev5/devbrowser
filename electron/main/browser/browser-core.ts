@@ -112,13 +112,15 @@ export class BrowserCore implements TabHost {
     // Orderly shutdown: write the freshest snapshot (not the debounced one) and mark the exit clean.
     this.window.on('close', () => {
       const snap = this.tabs.snapshot();
-      this.opts.services.sessionWriter.saveNow(snap.tabs, snap.activeId);
+      this.opts.services.sessionWriter.closeWith(snap.tabs, snap.activeId);
       try {
         this.opts.services.settings.set('session.clean_shutdown', true);
       } catch {
         /* database already closed */
       }
     });
+    // On 'closed' the window and its contentView are already destroyed (Windows): only release views, never
+    // touch the window (TabManager asks isWindowDestroyed()).
     this.window.on('closed', () => {
       this.overlay.destroy();
       this.tabs.destroyAll();
@@ -167,7 +169,12 @@ export class BrowserCore implements TabHost {
   }
 
   // ---------- layout ----------
+  isWindowDestroyed(): boolean {
+    return this.window.isDestroyed();
+  }
+
   private applyLayout(): void {
+    if (this.window.isDestroyed()) return;
     const [width, height] = this.window.getContentSize();
     const layout = computeLayout({
       width: width ?? 0,
@@ -186,7 +193,7 @@ export class BrowserCore implements TabHost {
   }
 
   setHtmlFullscreen(on: boolean): void {
-    if (on === this.htmlFullscreen) return;
+    if (on === this.htmlFullscreen || this.window.isDestroyed()) return;
     this.htmlFullscreen = on;
     if (on) {
       this.wasFullscreenBeforeHtml = this.window.isFullScreen();
@@ -198,15 +205,17 @@ export class BrowserCore implements TabHost {
   }
 
   toggleFullscreen(): void {
-    if (this.htmlFullscreen) return;
+    if (this.htmlFullscreen || this.window.isDestroyed()) return;
     this.window.setFullScreen(!this.window.isFullScreen());
   }
 
   private emitWindowState(): void {
+    if (this.window.isDestroyed()) return;
     this.send('window:state', { fullscreen: this.window.isFullScreen() });
   }
 
   private applyTheme(): void {
+    if (this.window.isDestroyed()) return;
     nativeTheme.themeSource = this.opts.settings.get().theme;
     this.window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#14161c' : '#f6f7fb');
     // setTitleBarOverlay is only meaningful where the overlay exists (Windows/Linux).
@@ -215,6 +224,7 @@ export class BrowserCore implements TabHost {
 
   // ---------- TabHost ----------
   attachContentView(view: WebContentsView): void {
+    if (this.window.isDestroyed()) return;
     this.window.contentView.addChildView(view);
     const [width, height] = this.window.getContentSize();
     view.setBounds(
@@ -223,6 +233,7 @@ export class BrowserCore implements TabHost {
   }
 
   detachContentView(view: WebContentsView): void {
+    if (this.window.isDestroyed()) return;
     this.window.contentView.removeChildView(view);
   }
 

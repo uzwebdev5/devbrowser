@@ -65,7 +65,7 @@ export class SuggestOverlay {
     }
     const view = this.ensureView();
     await this.ready;
-    if (view.webContents.isDestroyed() || this.items.length === 0) return;
+    if (view.webContents.isDestroyed() || this.o.window.isDestroyed() || this.items.length === 0) return;
     const [maxW, maxH] = this.o.window.getContentSize();
     const height = Math.min(this.items.length * SUGGEST_ROW_HEIGHT + PADDING, Math.max(0, (maxH ?? 0) - anchor.y));
     view.setBounds({ x: Math.round(anchor.x), y: Math.round(anchor.y), width: Math.min(Math.round(anchor.width), maxW ?? anchor.width), height });

@@ -21,6 +21,8 @@ import { errorPageUrl } from '../security/internal-pages';
 export interface TabHost {
   attachContentView(view: WebContentsView): void;
   detachContentView(view: WebContentsView): void;
+  /** True once the hosting window is destroyed: the host's views are gone, so nothing may be detached from it. */
+  isWindowDestroyed(): boolean;
   focusChrome(): void;
   setHtmlFullscreen(on: boolean): void;
   onShortcut(command: ShortcutCommand): void;
@@ -199,7 +201,8 @@ export class TabManager {
     if (!rt) return;
     this.runtimes.delete(id);
     if (this.attachedId === id) {
-      this.host.detachContentView(rt.view);
+      // After the window is destroyed (Windows 'closed' event) its contentView no longer exists.
+      if (!this.host.isWindowDestroyed()) this.host.detachContentView(rt.view);
       this.attachedId = null;
     }
     const wc = rt.view.webContents;

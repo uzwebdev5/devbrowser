@@ -1,8 +1,9 @@
 // Native module setup for better-sqlite3 (decision D1).
 //
-// better-sqlite3 13.x is built on N-API, so its prebuilt binary is ABI-stable: the same file loads in plain Node
-// (Vitest) and in Electron. `electron-rebuild` therefore only matters when no prebuild exists for the platform
-// (it then compiles against Electron's headers; the result is still N-API, so Vitest keeps working).
+// better-sqlite3 13.x ships NO prebuilt binaries: `npm install` always compiles it with node-gyp (on Windows this
+// needs the MSVC "Desktop development with C++" toolchain). It is built on N-API, so the single compiled binary is
+// ABI-stable and loads in plain Node (Vitest) and in Electron. `electron-rebuild` below is therefore only a safety
+// net that recompiles against Electron's headers; the result is still N-API, so Vitest keeps working.
 // This script never fails the install: it tries the rebuild, then verifies the module actually loads in Node.
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -18,7 +19,7 @@ if (process.env.DEVBROWSER_SKIP_REBUILD === '1') {
     shell: process.platform === 'win32',
   });
   if (r.status !== 0) {
-    console.warn('[postinstall] electron-rebuild failed or was unavailable; falling back to the prebuilt N-API binary.');
+    console.warn('[postinstall] electron-rebuild failed or was unavailable; keeping the binary node-gyp compiled during npm install (N-API: works in Node and Electron).');
   }
 }
 
