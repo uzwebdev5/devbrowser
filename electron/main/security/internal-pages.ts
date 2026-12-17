@@ -25,17 +25,6 @@ function page(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${BASE_CSS}</style></head><body><main>${body}</main></body></html>`;
 }
 
-/**
- * STUB (Phase 1A). The real New Tab content (search box, speed dial,
- * bookmarks) is Phase 1B; this page only proves the internal scheme works.
- */
-export function newTabHtml(): string {
-  return page(
-    'New Tab',
-    '<h1>DevBrowser</h1><p>New Tab page placeholder. Type a URL or a search into the address bar.</p><p>(Full New Tab content ships in Phase 1B.)</p>',
-  );
-}
-
 export function errorPageHtml(opts: { url: string; description: string; code: number }): string {
   const link = /^https?:\/\//i.test(opts.url) ? `<p><a href="${escapeHtml(opts.url)}">Try again</a></p>` : '';
   return page(

@@ -14,6 +14,8 @@ export interface TabDto {
   /** Zoom factor, 1 = 100%. */
   zoom: number;
   security: SecurityKind;
+  /** The tab's http(s) URL is bookmarked (toolbar star). */
+  bookmarked: boolean;
 }
 
 export interface TabsSnapshot {

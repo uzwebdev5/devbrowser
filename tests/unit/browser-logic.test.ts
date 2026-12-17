@@ -26,10 +26,13 @@ describe('keyboard shortcuts (SPEC section 4, Part A)', () => {
     expect(ctrl('-')).toBe('zoom-out');
     expect(ctrl('0')).toBe('zoom-reset');
   });
+  it('maps the Phase 1B page shortcuts', () => {
+    expect(ctrl('d')).toBe('bookmark-page');
+    expect(ctrl('h')).toBe('open-history');
+    expect(ctrl('j')).toBe('open-downloads');
+    expect(ctrl('O', true)).toBe('open-bookmarks');
+  });
   it('does not claim unrelated or later-phase keys', () => {
-    expect(ctrl('d')).toBeNull();
-    expect(ctrl('h')).toBeNull();
-    expect(ctrl('j')).toBeNull();
     expect(ctrl('N', true)).toBeNull();
     expect(ctrl('c')).toBeNull();
     expect(matchShortcut(key('t'))).toBeNull();

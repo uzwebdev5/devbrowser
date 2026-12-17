@@ -1,9 +1,10 @@
 /**
- * Channel names only (no zod) so the sandboxed preload can import this file
- * without bundling the schema library. The allowlist is the single source of
- * truth for both the preload and the main-process registry.
+ * Channel names only (no zod) so the sandboxed preloads can import this file without bundling the schema
+ * library. These allowlists are the single source of truth for the preloads and the main-process registry.
  */
-export const INVOKE_CHANNELS = [
+
+/** Calls the chrome UI (toolbar, tab strip) may make. */
+export const CHROME_INVOKE_CHANNELS = [
   'tabs:list',
   'tabs:create',
   'tabs:close',
@@ -27,12 +28,82 @@ export const INVOKE_CHANNELS = [
   'menu:openApp',
   'menu:openTab',
   'settings:get',
+  'app:openPage',
+  'bookmarks:toggleCurrent',
+  'suggest:query',
+  'suggest:move',
+  'suggest:accept',
+  'suggest:close',
+  'downloads:summary',
 ] as const;
 
-export const EVENT_CHANNELS = ['tabs:state', 'find:result', 'ui:command', 'window:state', 'settings:changed'] as const;
+/** Calls the address-bar suggestion overlay may make. */
+export const OVERLAY_INVOKE_CHANNELS = ['suggest:choose'] as const;
+
+/** Internal pages (devbrowser://<host>); each channel is bound to the hosts that may call it. */
+export const PAGE_CHANNEL_HOSTS = {
+  'history:search': ['history'],
+  'history:delete': ['history'],
+  'history:clear': ['history'],
+  'bookmarks:list': ['bookmarks'],
+  'bookmarks:search': ['bookmarks'],
+  'bookmarks:add': ['bookmarks'],
+  'bookmarks:update': ['bookmarks'],
+  'bookmarks:remove': ['bookmarks'],
+  'bookmarks:createFolder': ['bookmarks'],
+  'bookmarks:renameFolder': ['bookmarks'],
+  'bookmarks:moveFolder': ['bookmarks'],
+  'bookmarks:removeFolder': ['bookmarks'],
+  'bookmarks:import': ['bookmarks'],
+  'bookmarks:export': ['bookmarks'],
+  'downloads:list': ['downloads'],
+  'downloads:pause': ['downloads'],
+  'downloads:resume': ['downloads'],
+  'downloads:cancel': ['downloads'],
+  'downloads:remove': ['downloads'],
+  'downloads:open': ['downloads'],
+  'downloads:showInFolder': ['downloads'],
+  'downloads:clearFinished': ['downloads'],
+  'newtab:get': ['newtab'],
+  'newtab:navigate': ['newtab'],
+  'newtab:addSite': ['newtab'],
+  'newtab:updateSite': ['newtab'],
+  'newtab:removeSite': ['newtab'],
+  'newtab:chooseBackground': ['newtab'],
+  'newtab:clearBackground': ['newtab'],
+} as const satisfies Record<string, readonly string[]>;
+
+export type PageInvokeChannel = keyof typeof PAGE_CHANNEL_HOSTS;
+export const PAGE_INVOKE_CHANNELS = Object.keys(PAGE_CHANNEL_HOSTS) as PageInvokeChannel[];
+export const PAGE_HOSTS = ['history', 'bookmarks', 'downloads', 'newtab'] as const;
+export type PageHost = (typeof PAGE_HOSTS)[number];
+
+export const INVOKE_CHANNELS = [...CHROME_INVOKE_CHANNELS, ...OVERLAY_INVOKE_CHANNELS, ...PAGE_INVOKE_CHANNELS] as const;
+
+export const EVENT_CHANNELS = ['tabs:state', 'find:result', 'ui:command', 'window:state', 'settings:changed', 'downloads:summary'] as const;
+export const OVERLAY_EVENT_CHANNELS = ['suggest:state'] as const;
+export const PAGE_EVENT_CHANNELS = ['downloads:updated', 'data:changed'] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
 export type EventChannel = (typeof EVENT_CHANNELS)[number];
+export type OverlayEventChannel = (typeof OVERLAY_EVENT_CHANNELS)[number];
+export type PageEventChannel = (typeof PAGE_EVENT_CHANNELS)[number];
 
-export const invokeChannelSet: ReadonlySet<string> = new Set(INVOKE_CHANNELS);
-export const eventChannelSet: ReadonlySet<string> = new Set(EVENT_CHANNELS);
+export const invokeChannelSet: ReadonlySet<string> = new Set<string>(INVOKE_CHANNELS);
+export const eventChannelSet: ReadonlySet<string> = new Set<string>(EVENT_CHANNELS);
+export const overlayEventChannelSet: ReadonlySet<string> = new Set<string>(OVERLAY_EVENT_CHANNELS);
+export const pageEventChannelSet: ReadonlySet<string> = new Set<string>(PAGE_EVENT_CHANNELS);
+
+export type ChannelAccess = { kind: 'chrome' } | { kind: 'overlay' } | { kind: 'page'; hosts: readonly string[] };
+
+const chromeSet: ReadonlySet<string> = new Set<string>(CHROME_INVOKE_CHANNELS);
+const overlaySet: ReadonlySet<string> = new Set<string>(OVERLAY_INVOKE_CHANNELS);
+
+/** Who may call a channel. Enforced in main on every call (sender identity + page host), not in the preload. */
+export function accessFor(channel: string): ChannelAccess | null {
+  if (chromeSet.has(channel)) return { kind: 'chrome' };
+  if (overlaySet.has(channel)) return { kind: 'overlay' };
+  // Own-property check: inherited names such as `__proto__` or `constructor` must never resolve.
+  if (!Object.hasOwn(PAGE_CHANNEL_HOSTS, channel)) return null;
+  return { kind: 'page', hosts: (PAGE_CHANNEL_HOSTS as Record<string, readonly string[]>)[channel] ?? [] };
+}

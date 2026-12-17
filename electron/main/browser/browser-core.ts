@@ -1,5 +1,9 @@
 import { BaseWindow, Menu, WebContentsView, dialog, nativeTheme, type MenuItemConstructorOptions } from 'electron';
-import { SEARCH_ENGINES } from '../../../shared/address-bar/search-engines';
+import type { SearchEngine } from '../../../shared/address-bar/search-engines';
+import type { HistoryTransition } from '../../../shared/data/types';
+import { normalizeBookmarkUrl } from '../../../shared/bookmarks/url';
+import { SuggestOverlay } from '../address-bar/suggest-overlay';
+import type { AppServices } from '../services';
 import { matchShortcut, type ShortcutCommand } from '../../../shared/browser/shortcuts';
 import type { FindResult, TabsSnapshot, UiCommand } from '../../../shared/browser/types';
 import type { EventPayloads } from '../../../shared/ipc/api';
@@ -23,11 +27,18 @@ function overlayColors(): { color: string; symbolColor: string } {
 
 export interface BrowserCoreOptions {
   preloadPath: string;
+  overlayPreloadPath: string;
+  pagesPreloadPath: string;
   uiSession: Session;
   browsingSession: Session;
+  /** Electron partition name of `browsingSession` (persistent => history/session are stored). */
+  browsingPartition: string;
   settings: SettingsStore;
+  services: AppServices;
   /** URL of the chrome UI (dev server in dev, devbrowser://app/ in prod). */
   uiUrl: string;
+  /** URL of the suggestion overlay entry. */
+  overlayUrl: string;
 }
 
 /**
@@ -38,6 +49,7 @@ export class BrowserCore implements TabHost {
   readonly window: BaseWindow;
   readonly chromeView: WebContentsView;
   readonly tabs: TabManager;
+  readonly overlay: SuggestOverlay;
   private topInset = DEFAULT_TOP_INSET;
   private htmlFullscreen = false;
   private wasFullscreenBeforeHtml = false;
@@ -68,7 +80,22 @@ export class BrowserCore implements TabHost {
     registerRole(this.chromeView.webContents, 'chrome');
     this.window.contentView.addChildView(this.chromeView);
 
-    this.tabs = new TabManager(opts.browsingSession, this);
+    this.tabs = new TabManager(opts.browsingSession, this, opts.browsingPartition, opts.pagesPreloadPath);
+    this.overlay = new SuggestOverlay({
+      window: this.window,
+      session: opts.uiSession,
+      preloadPath: opts.overlayPreloadPath,
+      url: opts.overlayUrl,
+      suggest: opts.services.suggest,
+      navigate: (url) => this.navigateActive(url),
+    });
+
+    const { bookmarks, history } = opts.services;
+    bookmarks.onChange(() => {
+      this.tabs.refresh();
+      this.tabs.sendToInternalPages(['bookmarks', 'newtab'], 'data:changed', 'bookmarks');
+    });
+    history.onChange(() => this.tabs.sendToInternalPages(['history'], 'data:changed', 'history'));
 
     this.chromeView.webContents.on('before-input-event', (event, input) => {
       const cmd = matchShortcut(input);
@@ -82,16 +109,61 @@ export class BrowserCore implements TabHost {
     this.window.on('enter-full-screen', () => this.emitWindowState());
     this.window.on('leave-full-screen', () => this.emitWindowState());
     nativeTheme.on('updated', () => this.applyTheme());
-    this.window.on('closed', () => this.tabs.destroyAll());
+    // Orderly shutdown: write the freshest snapshot (not the debounced one) and mark the exit clean.
+    this.window.on('close', () => {
+      const snap = this.tabs.snapshot();
+      this.opts.services.sessionWriter.saveNow(snap.tabs, snap.activeId);
+      try {
+        this.opts.services.settings.set('session.clean_shutdown', true);
+      } catch {
+        /* database already closed */
+      }
+    });
+    this.window.on('closed', () => {
+      this.overlay.destroy();
+      this.tabs.destroyAll();
+    });
 
     this.applyLayout();
   }
 
   async start(): Promise<void> {
     this.applyTheme();
-    this.tabs.create({ activate: true });
+    await this.openInitialTabs();
     await this.chromeView.webContents.loadURL(this.opts.uiUrl);
     this.window.show();
+  }
+
+  /**
+   * Startup: restore the previous session (`startup.mode` = continue, the default) or open a New Tab. In `newtab`
+   * mode after an unclean exit the user is asked first; tabs are never silently reopened then.
+   */
+  private async openInitialTabs(): Promise<void> {
+    const { settings, session } = this.opts.services;
+    const wasClean = settings.get('session.clean_shutdown');
+    settings.set('session.clean_shutdown', false);
+    let plan = { tabs: [] as ReturnType<typeof session.load>['tabs'], activeIndex: 0 };
+    try {
+      plan = session.load();
+    } catch (err) {
+      console.error('[session] could not read the saved session:', err instanceof Error ? err.message : '');
+    }
+    let restore = plan.tabs.length > 0;
+    if (restore && settings.get('startup.mode') === 'newtab') {
+      restore = false;
+      if (!wasClean) {
+        const { response } = await dialog.showMessageBox({
+          type: 'question',
+          buttons: ['Restore tabs', 'Start fresh'],
+          defaultId: 0,
+          cancelId: 1,
+          message: 'DevBrowser closed unexpectedly.',
+          detail: `Restore the ${plan.tabs.length} tab(s) that were open?`,
+        });
+        restore = response === 0;
+      }
+    }
+    if (!(restore && this.tabs.restore(plan.tabs, plan.activeIndex))) this.tabs.create({ activate: true });
   }
 
   // ---------- layout ----------
@@ -160,14 +232,59 @@ export class BrowserCore implements TabHost {
 
   emitTabs(snapshot: TabsSnapshot): void {
     this.send('tabs:state', snapshot);
+    this.opts.services.sessionWriter.schedule(snapshot.tabs, snapshot.activeId);
+  }
+
+  /** Download state changed: toolbar indicator + any open downloads page. */
+  emitDownloads(): void {
+    const { downloads } = this.opts.services;
+    this.send('downloads:summary', downloads.summary());
+    this.tabs.sendToInternalPages(['downloads'], 'downloads:updated', downloads.list());
+  }
+
+  navigateActive(url: string): void {
+    const active = this.tabs.activeTabId();
+    if (!active) return;
+    this.tabs.navigate(active, url, 'typed');
+    this.tabs.activeView()?.webContents.focus();
+  }
+
+  /** Ctrl+D / star: bookmark or un-bookmark the page of a tab. Only http(s) pages can be bookmarked. */
+  toggleBookmark(tabId: string): { bookmarked: boolean } {
+    const tab = this.tabs.getTab(tabId);
+    if (!tab || !normalizeBookmarkUrl(tab.url)) return { bookmarked: false };
+    const r = this.opts.services.bookmarks.toggle(tab.url, tab.title);
+    this.tabs.refresh();
+    return { bookmarked: r.bookmarked };
   }
 
   emitFind(result: FindResult): void {
     this.send('find:result', result);
   }
 
-  getSearchEngineId(): string {
-    return this.opts.settings.get().searchEngineId;
+  getSearchEngine(): SearchEngine {
+    return this.opts.services.engines.current();
+  }
+
+  isBookmarked(url: string): boolean {
+    return this.opts.services.bookmarks.isBookmarked(url);
+  }
+
+  recordVisit(partition: string, url: string, transition: HistoryTransition): string | null {
+    try {
+      return this.opts.services.history.recordVisit({ partition, url, transition });
+    } catch (err) {
+      console.error('[history] could not record visit:', err instanceof Error ? err.message : '');
+      return null;
+    }
+  }
+
+  updateVisitTitle(visitId: string, title: string): void {
+    try {
+      this.opts.services.history.updateTitle(visitId, title);
+    } catch {
+      /* best effort */
+    }
   }
 
   async confirmClosePinned(): Promise<boolean> {
@@ -238,6 +355,18 @@ export class BrowserCore implements TabHost {
       case 'toggle-fullscreen':
         this.toggleFullscreen();
         break;
+      case 'bookmark-page':
+        if (active) this.toggleBookmark(active);
+        break;
+      case 'open-history':
+        this.tabs.openInternal('history');
+        break;
+      case 'open-downloads':
+        this.tabs.openInternal('downloads');
+        break;
+      case 'open-bookmarks':
+        this.tabs.openInternal('bookmarks');
+        break;
     }
   }
 
@@ -264,6 +393,11 @@ export class BrowserCore implements TabHost {
         click: () => this.onShortcut('reopen-closed-tab'),
       },
       { type: 'separator' },
+      { label: 'Bookmark this page', accelerator: 'Ctrl+D', click: () => this.onShortcut('bookmark-page') },
+      { label: 'Bookmarks', accelerator: 'Ctrl+Shift+O', click: () => this.onShortcut('open-bookmarks') },
+      { label: 'History', accelerator: 'Ctrl+H', click: () => this.onShortcut('open-history') },
+      { label: 'Downloads', accelerator: 'Ctrl+J', click: () => this.onShortcut('open-downloads') },
+      { type: 'separator' },
       { label: 'Find in page', accelerator: 'Ctrl+F', click: () => this.onShortcut('find') },
       { label: 'Zoom in', accelerator: 'Ctrl++', click: () => this.onShortcut('zoom-in') },
       { label: 'Zoom out', accelerator: 'Ctrl+-', click: () => this.onShortcut('zoom-out') },
@@ -273,7 +407,7 @@ export class BrowserCore implements TabHost {
       { label: 'Theme', submenu: [themeItem('Dark', 'dark'), themeItem('Light', 'light'), themeItem('System', 'system')] },
       {
         label: 'Search engine',
-        submenu: SEARCH_ENGINES.map((e) => ({
+        submenu: this.opts.services.engines.list().map((e) => ({
           label: e.name,
           type: 'radio' as const,
           checked: current.searchEngineId === e.id,
@@ -281,6 +415,15 @@ export class BrowserCore implements TabHost {
             settings.set({ searchEngineId: e.id });
             this.send('settings:changed', settings.get());
           },
+        })),
+      },
+      {
+        label: 'On startup',
+        submenu: (['continue', 'newtab'] as const).map((mode) => ({
+          label: mode === 'continue' ? 'Restore previous session' : 'Open New Tab page',
+          type: 'radio' as const,
+          checked: this.opts.services.settings.get('startup.mode') === mode,
+          click: () => this.opts.services.settings.set('startup.mode', mode),
         })),
       },
       { type: 'separator' },

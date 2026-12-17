@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { protocol, type Session } from 'electron';
 import { INTERNAL_PAGE_CSP } from './csp';
 import { resolveAssetPath, mimeFor } from './asset-path';
-import { errorPageHtml, newTabHtml } from './internal-pages';
+import { errorPageHtml } from './internal-pages';
+import { IMAGE_MIME, type ImageType } from '../newtab/image-type';
 
 export const APP_ORIGIN = 'devbrowser://app';
 
@@ -46,16 +47,57 @@ export function installAppProtocol(uiSession: Session, rendererDir: string, uiCs
   });
 }
 
-/** Browsing session: serves only the static internal pages tabs may show (`newtab`, `error`). */
-export function installInternalPages(browsingSession: Session): void {
-  browsingSession.protocol.handle('devbrowser', (request) => {
+/** Internal page hosts that are backed by a bundled React entry (`<host>.html` in the renderer output). */
+export const BUNDLED_PAGE_HOSTS: readonly string[] = ['newtab', 'history', 'bookmarks', 'downloads'];
+const STATIC_ASSET_EXT = new Set(['js', 'css', 'woff2', 'woff', 'svg', 'png', 'map']);
+
+export interface InternalPagesOptions {
+  rendererDir: string;
+  /** Absolute path of the configured New Tab background for a generated file name, or null. */
+  backgroundPathFor(file: string): string | null;
+}
+
+/**
+ * Browsing session: serves the internal pages tabs may show.
+ *  - `devbrowser://<host>/`           -> `<host>.html` of the bundled renderer (fixed host allowlist)
+ *  - `devbrowser://<host>/assets/*`   -> hashed bundle files only (js/css/fonts), no path traversal
+ *  - `devbrowser://newtab/background/<file>` -> the single configured background image
+ *  - `devbrowser://error/?...`        -> generated error page
+ */
+export function installInternalPages(browsingSession: Session, opts: InternalPagesOptions): void {
+  browsingSession.protocol.handle('devbrowser', async (request) => {
     const url = new URL(request.url);
-    if (url.hostname === 'newtab') return htmlResponse(newTabHtml());
-    if (url.hostname === 'error') {
+    const host = url.hostname;
+
+    if (host === 'error') {
       const failed = url.searchParams.get('url') ?? '';
       const desc = url.searchParams.get('desc') ?? 'Unknown error';
       const code = Number.parseInt(url.searchParams.get('code') ?? '0', 10) || 0;
       return htmlResponse(errorPageHtml({ url: failed.slice(0, 2048), description: desc.slice(0, 256), code }));
+    }
+    if (!BUNDLED_PAGE_HOSTS.includes(host)) return new Response('Not found', { status: 404, headers: SECURITY_HEADERS });
+
+    try {
+      if (url.pathname === '/' || url.pathname === '') {
+        return htmlResponse(await readFile(join(opts.rendererDir, `${host}.html`), 'utf8'));
+      }
+      if (host === 'newtab' && url.pathname.startsWith('/background/')) {
+        const file = decodeURIComponent(url.pathname.slice('/background/'.length));
+        const path = opts.backgroundPathFor(file);
+        const ext = extname(file).slice(1).replace('jpeg', 'jpg') as ImageType;
+        const mime = IMAGE_MIME[ext];
+        if (!path || !mime) return new Response('Not found', { status: 404, headers: SECURITY_HEADERS });
+        return new Response(new Uint8Array(await readFile(path)), { headers: { ...SECURITY_HEADERS, 'Content-Type': mime, 'Cache-Control': 'no-store' } });
+      }
+      if (url.pathname.startsWith('/assets/')) {
+        const rel = resolveAssetPath(url.pathname);
+        const ext = rel?.split('.').pop()?.toLowerCase() ?? '';
+        const mime = rel ? mimeFor(rel) : null;
+        if (!rel || !mime || !STATIC_ASSET_EXT.has(ext)) return new Response('Forbidden', { status: 403, headers: SECURITY_HEADERS });
+        return new Response(new Uint8Array(await readFile(join(opts.rendererDir, ...rel.split('/')))), { headers: { ...SECURITY_HEADERS, 'Content-Type': mime } });
+      }
+    } catch {
+      return new Response('Not found', { status: 404, headers: SECURITY_HEADERS });
     }
     return new Response('Not found', { status: 404, headers: SECURITY_HEADERS });
   });

@@ -93,6 +93,7 @@ export class TabState {
       pinned,
       zoom: DEFAULT_ZOOM,
       security: securityKindForUrl(url),
+      bookmarked: false,
       openerTabId: opts.openerTabId ?? null,
       lastActiveAt: this.now(),
     };
@@ -233,5 +234,6 @@ function toDto(t: TabRecord): TabDto {
     pinned: t.pinned,
     zoom: t.zoom,
     security: t.security,
+    bookmarked: false,
   };
 }

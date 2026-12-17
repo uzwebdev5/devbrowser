@@ -17,7 +17,11 @@ export type ShortcutCommand =
   | 'zoom-reset'
   | 'back'
   | 'forward'
-  | 'toggle-fullscreen';
+  | 'toggle-fullscreen'
+  | 'bookmark-page'
+  | 'open-history'
+  | 'open-downloads'
+  | 'open-bookmarks';
 
 export interface KeyInput {
   type: string;
@@ -49,6 +53,7 @@ export function matchShortcut(input: KeyInput): ShortcutCommand | null {
   if (input.shift) {
     if (key === 't') return 'reopen-closed-tab';
     if (key === 'r') return 'reload';
+    if (key === 'o') return 'open-bookmarks';
     if (key === '+' || key === '=') return 'zoom-in';
     return null;
   }
@@ -64,6 +69,12 @@ export function matchShortcut(input: KeyInput): ShortcutCommand | null {
       return 'reload';
     case 'f':
       return 'find';
+    case 'd':
+      return 'bookmark-page';
+    case 'h':
+      return 'open-history';
+    case 'j':
+      return 'open-downloads';
     case '+':
     case '=':
       return 'zoom-in';

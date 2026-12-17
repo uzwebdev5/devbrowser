@@ -4,7 +4,8 @@ import { TabState } from './tab-state';
 import type { FindResult, TabDto, TabsSnapshot } from '../../../shared/browser/types';
 import { matchShortcut, type ShortcutCommand } from '../../../shared/browser/shortcuts';
 import { DEFAULT_ZOOM, zoomIn, zoomOut } from '../../../shared/browser/zoom';
-import { getSearchEngine } from '../../../shared/address-bar/search-engines';
+import type { SearchEngine } from '../../../shared/address-bar/search-engines';
+import type { HistoryTransition, SavedTab } from '../../../shared/data/types';
 import { resolveInput } from '../../../shared/address-bar/resolve-input';
 import {
   NEW_TAB_URL,
@@ -25,14 +26,29 @@ export interface TabHost {
   onShortcut(command: ShortcutCommand): void;
   emitTabs(snapshot: TabsSnapshot): void;
   emitFind(result: FindResult): void;
-  getSearchEngineId(): string;
+  getSearchEngine(): SearchEngine;
   confirmClosePinned(): Promise<boolean>;
+  /** True if the (http/https) URL is bookmarked; drives the toolbar star. */
+  isBookmarked(url: string): boolean;
+  /** Records a history visit; returns the visit id (null if the guard or URL policy skipped it). */
+  recordVisit(partition: string, url: string, transition: HistoryTransition): string | null;
+  updateVisitTitle(visitId: string, title: string): void;
 }
 
 interface Runtime {
   view: WebContentsView;
   /** Real URL to retry when the tab shows the internal error page. */
   failedUrl: string | null;
+  /** Restored tab that has not been loaded yet: loads on first activation (no 30 page loads at startup). */
+  pendingUrl: string | null;
+  /** Zoom to apply once the restored page has loaded. */
+  restoreZoom: number | null;
+  /** How the next committed navigation was started (typed/search/reload); consumed by did-navigate. */
+  pendingTransition: HistoryTransition | null;
+  lastVisitId: string | null;
+  lastVisitUrl: string | null;
+  /** URLs that turned into downloads: their aborted navigation must not show an error page. */
+  downloadUrls: Set<string>;
 }
 
 const POPUP_WINDOW_MS = 3000;
@@ -48,11 +64,47 @@ export class TabManager {
   constructor(
     private readonly session: Session,
     private readonly host: TabHost,
-  ) {}
+    /** Electron partition of `session`; non-persistent partitions are incognito (no history). */
+    private readonly partition: string,
+    /** Preload for tab views; exposes the page API only on our own internal pages. */
+    private readonly pagePreloadPath: string,
+  ) {
+    // A navigation that becomes a download (or whose download is cancelled) fails with a network-ish error code;
+    // remember the URL so did-fail-load can ignore it.
+    session.on('will-download', (_e, item, wc) => {
+      const id = wc ? this.tabIdForWebContents(wc) : null;
+      if (id) this.runtimes.get(id)?.downloadUrls.add(item.getURL());
+    });
+  }
 
   // ---------- queries ----------
   snapshot(): TabsSnapshot {
-    return this.state.snapshot();
+    const snap = this.state.snapshot();
+    return { ...snap, tabs: snap.tabs.map((t) => ({ ...t, bookmarked: this.host.isBookmarked(t.url) })) };
+  }
+
+  /** Re-emits the tab list (e.g. bookmark star changed). */
+  refresh(): void {
+    this.scheduleEmit();
+  }
+
+  tabIdForWebContents(wc: WebContents): string | null {
+    for (const [id, rt] of this.runtimes) if (rt.view.webContents === wc) return id;
+    return null;
+  }
+
+  /** Sends an event to every tab currently showing devbrowser://<host>. */
+  sendToInternalPages(hosts: readonly string[], channel: string, payload: unknown): void {
+    for (const rt of this.runtimes.values()) {
+      const wc = rt.view.webContents;
+      if (wc.isDestroyed()) continue;
+      try {
+        const u = new URL(wc.getURL());
+        if (u.protocol === 'devbrowser:' && hosts.includes(u.hostname)) wc.send(channel, payload);
+      } catch {
+        /* not an internal page */
+      }
+    }
   }
 
   activeTabId(): string | null {
@@ -70,7 +122,17 @@ export class TabManager {
   }
 
   // ---------- lifecycle ----------
-  create(opts: { url?: string; activate?: boolean; openerTabId?: string | null; afterTabId?: string | null; pinned?: boolean } = {}): TabDto {
+  create(
+    opts: {
+      url?: string;
+      activate?: boolean;
+      openerTabId?: string | null;
+      afterTabId?: string | null;
+      pinned?: boolean;
+      /** Restore: show saved title/favicon and load the page only when the tab is first shown. */
+      deferred?: { title: string | null; faviconUrl: string | null; zoom: number };
+    } = {},
+  ): TabDto {
     const url = opts.url ?? NEW_TAB_URL;
     if (!isAllowedUserNavigation(url)) throw new IpcHandlerError('INVALID_ARGUMENT', 'URL not allowed');
     const id = this.state.create({ ...opts, url });
@@ -81,16 +143,30 @@ export class TabManager {
         nodeIntegration: false,
         webviewTag: false,
         session: this.session,
-        // Untrusted content: no preload, no exposed APIs.
+        // Untrusted content. The preload exposes nothing unless the document is one of our internal pages.
+        preload: this.pagePreloadPath,
         spellcheck: true,
       },
     });
     registerRole(view.webContents, 'tab');
-    this.runtimes.set(id, { view, failedUrl: null });
-    this.wire(id, view.webContents);
-    void view.webContents.loadURL(url).catch(() => {
-      /* failures are surfaced through did-fail-load */
+    this.runtimes.set(id, {
+      view,
+      failedUrl: null,
+      pendingUrl: opts.deferred ? url : null,
+      restoreZoom: opts.deferred && opts.deferred.zoom !== 1 ? opts.deferred.zoom : null,
+      pendingTransition: null,
+      lastVisitId: null,
+      lastVisitUrl: null,
+      downloadUrls: new Set(),
     });
+    this.wire(id, view.webContents);
+    if (opts.deferred) {
+      this.state.update(id, { title: opts.deferred.title ?? '', faviconUrl: opts.deferred.faviconUrl, zoom: opts.deferred.zoom });
+    } else {
+      void view.webContents.loadURL(url).catch(() => {
+        /* failures are surfaced through did-fail-load */
+      });
+    }
     if (this.state.active === id) this.showActive();
     this.scheduleEmit();
     const dto = this.state.get(id);
@@ -174,6 +250,36 @@ export class TabManager {
     return this.state.get(dto.id) ?? dto;
   }
 
+  /**
+   * Session restore: recreates saved tabs in order. Only the active tab loads now; the others load when first
+   * shown. Returns false if there was nothing to restore.
+   */
+  restore(tabs: readonly SavedTab[], activeIndex: number): boolean {
+    if (tabs.length === 0) return false;
+    tabs.forEach((t, i) => {
+      this.create({
+        url: t.url,
+        activate: i === activeIndex,
+        pinned: t.pinned,
+        deferred: { title: t.title, faviconUrl: t.faviconUrl, zoom: t.zoom },
+      });
+    });
+    return true;
+  }
+
+  /** Opens devbrowser://<page> in a tab: focuses an existing one, otherwise creates it. */
+  openInternal(page: 'newtab' | 'history' | 'bookmarks' | 'downloads'): void {
+    const url = `devbrowser://${page}`;
+    if (page !== 'newtab') {
+      const existing = this.state.snapshot().tabs.find((t) => t.url === url || t.url === `${url}/`);
+      if (existing) {
+        this.activate(existing.id);
+        return;
+      }
+    }
+    this.create({ url, activate: true });
+  }
+
   destroyAll(): void {
     for (const id of [...this.runtimes.keys()]) this.destroyView(id);
   }
@@ -194,6 +300,11 @@ export class TabManager {
     if (!rt) return;
     this.host.attachContentView(rt.view);
     this.attachedId = id;
+    if (rt.pendingUrl) {
+      const url = rt.pendingUrl;
+      rt.pendingUrl = null;
+      void rt.view.webContents.loadURL(url).catch(() => {});
+    }
     rt.view.webContents.focus();
   }
 
@@ -203,16 +314,19 @@ export class TabManager {
   }
 
   // ---------- navigation ----------
-  navigate(id: string, input: string): void {
+  navigate(id: string, input: string, transition?: HistoryTransition): void {
     const wc = this.wc(id);
-    const engine = getSearchEngine(this.host.getSearchEngineId());
-    const resolved = resolveInput(input, engine);
+    const resolved = resolveInput(input, this.host.getSearchEngine());
     if (resolved.kind === 'invalid') {
       throw new IpcHandlerError('INVALID_ARGUMENT', `Cannot navigate: ${resolved.reason}`);
     }
     if (!isAllowedUserNavigation(resolved.url)) throw new IpcHandlerError('INVALID_ARGUMENT', 'URL not allowed');
     const rt = this.runtimes.get(id);
-    if (rt) rt.failedUrl = null;
+    if (rt) {
+      rt.failedUrl = null;
+      rt.pendingUrl = null;
+      rt.pendingTransition = transition ?? (resolved.kind === 'search' ? 'search' : 'typed');
+    }
     this.state.update(id, { url: resolved.url, security: securityKindForUrl(resolved.url) });
     this.scheduleEmit();
     void wc.loadURL(resolved.url).catch(() => {});
@@ -230,7 +344,17 @@ export class TabManager {
 
   reload(id: string): void {
     const wc = this.wc(id);
-    const failed = this.runtimes.get(id)?.failedUrl;
+    const rt = this.runtimes.get(id);
+    if (rt) {
+      if (rt.pendingUrl) {
+        const url = rt.pendingUrl;
+        rt.pendingUrl = null;
+        void wc.loadURL(url).catch(() => {});
+        return;
+      }
+      rt.pendingTransition = 'reload';
+    }
+    const failed = rt?.failedUrl;
     if (failed) {
       void wc.loadURL(failed).catch(() => {});
       return;
@@ -320,6 +444,8 @@ export class TabManager {
 
     wc.on('page-title-updated', (_e, title) => {
       this.state.update(id, { title });
+      const rt = this.runtimes.get(id);
+      if (rt?.lastVisitId) this.host.updateVisitTitle(rt.lastVisitId, title);
       this.scheduleEmit();
     });
     wc.on('page-favicon-updated', (_e, favicons) => {
@@ -332,6 +458,21 @@ export class TabManager {
       this.scheduleEmit();
     });
     wc.on('did-stop-loading', () => {
+      const rt = this.runtimes.get(id);
+      if (rt?.restoreZoom) {
+        wc.setZoomFactor(rt.restoreZoom);
+        rt.restoreZoom = null;
+      }
+      if (rt?.lastVisitId) {
+        const t = wc.getTitle();
+        if (t) this.host.updateVisitTitle(rt.lastVisitId, t);
+      }
+      // A navigation that turned into a download never commits: show (and persist) the page we are still on,
+      // otherwise session restore would re-download the file.
+      const cur = wc.getURL();
+      if (rt && !rt.failedUrl && cur && !cur.startsWith('devbrowser://error') && isAllowedUserNavigation(cur) && cur !== this.state.get(id)?.url) {
+        this.state.update(id, { url: cur, security: securityKindForUrl(cur) });
+      }
       patchNav();
       this.state.update(id, { loading: false });
       this.scheduleEmit();
@@ -341,22 +482,37 @@ export class TabManager {
         this.state.update(id, { faviconUrl: null });
       }
     });
-    wc.on('did-navigate', (_e, url) => {
+    // History: one visit per committed main-frame navigation. The guard against incognito partitions lives in
+    // HistoryService; here we only skip failed loads (HTTP status 0) and same-URL fragment changes.
+    const recordVisit = (url: string): void => {
+      const rt = this.runtimes.get(id);
+      if (!rt) return;
+      const transition = rt.pendingTransition ?? 'link';
+      rt.pendingTransition = null;
+      const visitUrl = url.split('#')[0] ?? url;
+      if (rt.lastVisitUrl === visitUrl && transition === 'link') return;
+      rt.lastVisitUrl = visitUrl;
+      rt.lastVisitId = this.host.recordVisit(this.partition, url, transition);
+    };
+    wc.on('did-navigate', (_e, url, httpResponseCode) => {
       applyUrl(url);
       patchNav();
       if (!this.state.get(id)?.title) this.state.update(id, { title: url });
+      if (httpResponseCode > 0) recordVisit(url);
       this.scheduleEmit();
     });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
       if (!isMainFrame) return;
       applyUrl(url);
       patchNav();
+      recordVisit(url);
       this.scheduleEmit();
     });
     wc.on('did-fail-load', (_e, code, description, validatedUrl, isMainFrame) => {
       // -3 = ERR_ABORTED (superseded navigation, user stop): not an error to show.
       if (!isMainFrame || code === -3) return;
       if (!isAllowedPageNavigation(validatedUrl)) return;
+      if (this.runtimes.get(id)?.downloadUrls.has(validatedUrl)) return;
       void wc.loadURL(errorPageUrl(validatedUrl, description, code)).catch(() => {});
     });
     wc.on('render-process-gone', (_e, details) => {

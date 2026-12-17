@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, EllipsisVertical, RotateCw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, EllipsisVertical, RotateCw, Star, X } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { zoomPercent } from '../../shared/browser/zoom';
 import { selectActiveTab, useBrowserStore } from '../stores/browser-store';
@@ -8,6 +8,8 @@ import { IconButton } from './IconButton';
 export function Toolbar() {
   const tab = useBrowserStore(selectActiveTab);
   const api = window.devbrowser;
+  const downloads = useBrowserStore((st) => st.downloads);
+  const canBookmark = !!tab && /^https?:\/\//i.test(tab.url);
   const run = (p: Promise<unknown>): void => {
     p.catch((e: unknown) => console.error(e instanceof Error ? e.message : e));
   };
@@ -35,6 +37,15 @@ export function Toolbar() {
         </IconButton>
       )}
       <AddressBar />
+      <IconButton
+        label={tab?.bookmarked ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)'}
+        disabled={!canBookmark}
+        onClick={() => tab && run(api.bookmarks.toggleCurrent(tab.id))}
+        data-testid="bookmark-star"
+        data-bookmarked={tab?.bookmarked ? 'true' : 'false'}
+      >
+        <Star size={16} className={tab?.bookmarked ? 'fill-warn text-warn' : ''} />
+      </IconButton>
       {tab && tab.zoom !== 1 && (
         <button
           type="button"
@@ -46,6 +57,23 @@ export function Toolbar() {
           {zoomPercent(tab.zoom)}%
         </button>
       )}
+      <IconButton
+        label={downloads.active > 0 ? `Downloads: ${downloads.active} in progress (Ctrl+J)` : 'Downloads (Ctrl+J)'}
+        onClick={() => run(api.app.openPage('downloads'))}
+        className="relative"
+        data-testid="downloads-indicator"
+        data-active={downloads.active}
+      >
+        <Download size={16} className={downloads.active > 0 ? 'text-primary' : ''} />
+        {downloads.active > 0 && (
+          <span className="absolute inset-x-1.5 bottom-0.5 h-[3px] overflow-hidden rounded-full bg-line" aria-hidden="true">
+            <span className="block h-full bg-primary" style={{ width: `${Math.round((downloads.progress ?? 0.15) * 100)}%` }} />
+          </span>
+        )}
+        {downloads.active === 0 && downloads.completedUnseen > 0 && (
+          <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-ok" aria-label="Download finished" />
+        )}
+      </IconButton>
       <IconButton label="Menu" onClick={openMenu}>
         <EllipsisVertical size={17} />
       </IconButton>

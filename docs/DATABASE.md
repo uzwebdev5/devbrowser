@@ -1,6 +1,6 @@
 # DevBrowser Database Design
 
-Engine: SQLite (driver: OPEN DECISION D1 in DEVBROWSER.md; recommendation `better-sqlite3`). File: `<userData>/devbrowser.db`. Main process only. Renderers never touch it.
+Engine: SQLite via `better-sqlite3` 13.2.0 (D1, approved). File: `<userData>/devbrowser.db`. Main process only. Renderers never touch it.
 
 ## 1. Conventions
 
@@ -331,3 +331,17 @@ Rules:
 - Repositories for `_enc` fields expose only `setEncrypted(blob)`/`getEncrypted()`; encryption/decryption lives in a `SecretStore` service in main so repositories never see plaintext and logs cannot capture it.
 - Vault entries use the vault-key cipher, not safeStorage directly, so export/backup/recovery work independent of DPAPI.
 - Process-memory hygiene: decrypted buffers are held as `Buffer` and zero-filled when possible; JS strings cannot be reliably wiped (known limitation, see SECURITY.md).
+
+## 7. Implementation status (Phase 1B)
+
+Implemented in `database/` (`connection.ts`, `migrate.ts`, `recovery.ts`, `migrations/0001_core.sql`, `repositories/`). Migration `0001_core` creates: `workspaces` (seeded), `browser_settings`, `search_engines` (seeded, D6), `tabs`, `bookmark_folders`, `bookmarks`, `history`, `downloads`; `schema_migrations` is created by the runner. Not yet created (later phases): `workspace_tabs`, `password_vault`, `shield_settings`, `blocked_requests`, `filter_lists`, `ai_*`, `translation_*`, `vpn_profiles`, `permissions`.
+
+Deviations and clarifications relative to the sections above:
+- `workspaces` exists with its five seed rows only so foreign keys are real; there is no workspace UI before Phase 3. All Phase 1 rows use `ws-personal`; `bookmarks`/`bookmark_folders` use `workspace_id NULL` (shared).
+- `search_engines.search_url` uses `{searchTerms}`; seeds `duckduckgo` (default), `brave`, `google`, `bing`. The default is the single `is_default = 1` row (no copy in `browser_settings`). `suggest_url` is NULL: remote suggestions are not implemented.
+- Search over bookmarks and history uses `LIKE` (wildcards escaped), not FTS5; the indexes above are created.
+- `history` has no `created_at` column (the table in section 2.7 does not list one); `visited_at` is the timestamp.
+- `tabs.zoom_level` stores the Chromium zoom factor (1 = 100%); the schema default 0 is read as "unset". `state = 'closed'` / `closed_at` / `nav_history_json` are unused: the recently-closed stack is in memory and `tabs` holds only the `open` snapshot, replaced atomically in one transaction (delete + insert).
+- `browser_settings` keys in use (validated in `shared/schemas/settings.ts`): `ui.theme`, `startup.mode`, `session.clean_shutdown`, `newtab.speed_dial` (JSON array, max 12), `newtab.background` (JSON `{file,name}` or null), `meta.legacy_settings_imported`.
+- `downloads`: progress is written at most every 2 s and on every state change; rows for downloads that were running at shutdown become `interrupted` on the next start. Incognito (non-persistent) sessions never write rows.
+- Migration runner: per-migration `BEGIN IMMEDIATE`, checksum check, newer-database refusal, `user_version` mirror, `VACUUM INTO` backup in `<userData>/backups/` (keep 3) before pending migrations on an existing database, `foreign_key_check` before commit. A database that fails `quick_check` or is not a SQLite file is renamed `devbrowser.db.corrupt-<ts>` and a fresh one is created (the user is told).

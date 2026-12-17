@@ -22,7 +22,11 @@ export default defineConfig({
       externalizeDeps: false,
       isolatedEntries: true,
       rollupOptions: {
-        input: { index: resolve(__dirname, 'electron/preload/index.ts') },
+        input: {
+          index: resolve(__dirname, 'electron/preload/index.ts'),
+          overlay: resolve(__dirname, 'electron/preload/overlay.ts'),
+          pages: resolve(__dirname, 'electron/preload/pages.ts'),
+        },
         output: { format: 'cjs', entryFileNames: '[name].js' },
       },
     },
@@ -33,7 +37,14 @@ export default defineConfig({
       outDir: resolve(__dirname, 'out/renderer'),
       emptyOutDir: true,
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/index.html') },
+        input: {
+          index: resolve(__dirname, 'src/index.html'),
+          overlay: resolve(__dirname, 'src/overlay.html'),
+          newtab: resolve(__dirname, 'src/newtab.html'),
+          history: resolve(__dirname, 'src/history.html'),
+          bookmarks: resolve(__dirname, 'src/bookmarks.html'),
+          downloads: resolve(__dirname, 'src/downloads.html'),
+        },
       },
     },
     plugins: [react(), tailwindcss()],

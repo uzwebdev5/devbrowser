@@ -22,6 +22,9 @@ export function buildUiCsp(opts: { dev: boolean; devServerOrigin?: string }): st
     .join('; ');
 }
 
-/** CSP for static internal pages (new tab stub, error page): no scripts at all. */
+/**
+ * CSP for devbrowser:// pages shown in tabs (new tab, history, bookmarks, downloads, error): scripts only from
+ * the page's own origin (bundled assets), no network access, images only from self/data (no remote favicons).
+ */
 export const INTERNAL_PAGE_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

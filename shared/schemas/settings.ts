@@ -1,0 +1,45 @@
+import { z } from 'zod';
+import { THEMES } from '../ipc/theme';
+
+/** Background image files are copied into userData under generated names only (see NewTabService). */
+export const BACKGROUND_FILE_PATTERN = /^background-\d{10,16}\.(png|jpg|webp|gif)$/;
+
+export const SPEED_DIAL_MAX = 12;
+
+export const SpeedDialEntrySchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    title: z.string().min(1).max(100),
+    url: z.string().min(1).max(2048),
+  })
+  .strict();
+export type SpeedDialEntry = z.infer<typeof SpeedDialEntrySchema>;
+
+/**
+ * Single source of truth for `browser_settings` keys (DATABASE.md 2.1). Unknown keys are rejected by
+ * SettingsService. Search engine choice lives in `search_engines.is_default`, not here.
+ */
+export const SETTINGS_SCHEMAS = {
+  'ui.theme': z.enum(THEMES),
+  'startup.mode': z.enum(['continue', 'newtab']),
+  'session.clean_shutdown': z.boolean(),
+  'newtab.speed_dial': z.array(SpeedDialEntrySchema).max(SPEED_DIAL_MAX),
+  'newtab.background': z.object({ file: z.string().regex(BACKGROUND_FILE_PATTERN), name: z.string().max(256) }).strict().nullable(),
+  'meta.legacy_settings_imported': z.boolean(),
+} as const;
+
+export type SettingKey = keyof typeof SETTINGS_SCHEMAS;
+export type SettingValue<K extends SettingKey> = z.infer<(typeof SETTINGS_SCHEMAS)[K]>;
+
+export const SETTING_DEFAULTS: { [K in SettingKey]: SettingValue<K> } = {
+  'ui.theme': 'dark',
+  'startup.mode': 'continue',
+  'session.clean_shutdown': true,
+  'newtab.speed_dial': [],
+  'newtab.background': null,
+  'meta.legacy_settings_imported': false,
+};
+
+export function isSettingKey(key: string): key is SettingKey {
+  return Object.prototype.hasOwnProperty.call(SETTINGS_SCHEMAS, key);
+}

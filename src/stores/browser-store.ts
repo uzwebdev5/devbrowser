@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { FindResult, TabDto } from '../../shared/browser/types';
+import type { DownloadsSummary } from '../../shared/downloads/types';
 import type { BrowserSettings } from '../../shared/ipc/contract';
 
 /**
@@ -12,6 +13,7 @@ interface BrowserState {
   canReopenClosed: boolean;
   fullscreen: boolean;
   settings: BrowserSettings | null;
+  downloads: DownloadsSummary;
   findOpen: boolean;
   findResult: FindResult | null;
   /** Incremented to ask the address bar to take focus. */
@@ -23,6 +25,7 @@ interface BrowserState {
   setTabs(tabs: TabDto[], activeId: string | null, canReopenClosed: boolean): void;
   setFullscreen(v: boolean): void;
   setSettings(s: BrowserSettings): void;
+  setDownloads(d: DownloadsSummary): void;
   setFindResult(r: FindResult | null): void;
   openFind(): void;
   closeFind(): void;
@@ -36,6 +39,7 @@ export const useBrowserStore = create<BrowserState>((set) => ({
   canReopenClosed: false,
   fullscreen: false,
   settings: null,
+  downloads: { active: 0, progress: null, completedUnseen: 0 },
   findOpen: false,
   findResult: null,
   addressFocusToken: 0,
@@ -53,6 +57,7 @@ export const useBrowserStore = create<BrowserState>((set) => ({
     })),
   setFullscreen: (fullscreen) => set({ fullscreen }),
   setSettings: (settings) => set({ settings }),
+  setDownloads: (downloads) => set({ downloads }),
   setFindResult: (findResult) => set({ findResult }),
   openFind: () => set((s) => ({ findOpen: true, findFocusToken: s.findFocusToken + 1 })),
   closeFind: () => set({ findOpen: false, findResult: null }),

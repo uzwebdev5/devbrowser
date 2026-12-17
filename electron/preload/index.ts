@@ -1,19 +1,12 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge } from 'electron';
 import type { DevBrowserApi, EventPayloads } from '../../shared/ipc/api';
-import { eventChannelSet, type InvokeChannel } from '../../shared/ipc/channels';
-import type { IpcResult } from '../../shared/ipc/contract';
+import { eventChannelSet } from '../../shared/ipc/channels';
+import { call, subscribe } from './call';
 
 /**
- * Minimal typed bridge. There is no generic invoke/send exported to the page:
- * every method maps to one fixed channel from the shared allowlist. Main
- * re-validates sender and payload; this file never trusts either side.
+ * Chrome UI bridge. There is no generic invoke/send exported to the page: every method maps to one fixed
+ * channel from the shared allowlist. Main re-validates sender and payload; this file never trusts either side.
  */
-async function call<T>(channel: InvokeChannel, payload: object = {}): Promise<T> {
-  const res = (await ipcRenderer.invoke(channel, payload)) as IpcResult<T>;
-  if (!res.ok) throw new Error(`${res.error.code}: ${res.error.message}`);
-  return res.data;
-}
-
 const api: DevBrowserApi = {
   tabs: {
     list: () => call('tabs:list'),
@@ -48,14 +41,17 @@ const api: DevBrowserApi = {
     openTab: (tabId, x, y) => call('menu:openTab', { tabId, x: Math.round(x), y: Math.round(y) }),
   },
   settings: { get: () => call('settings:get') },
+  app: { openPage: (page) => call('app:openPage', { page }) },
+  bookmarks: { toggleCurrent: (tabId) => call('bookmarks:toggleCurrent', { tabId }) },
+  suggest: {
+    query: (text, a) => call('suggest:query', { text, anchor: { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(a.width) } }),
+    move: (delta) => call('suggest:move', { delta }),
+    accept: () => call('suggest:accept'),
+    close: () => call('suggest:close'),
+  },
+  downloads: { summary: () => call('downloads:summary') },
   on<E extends keyof EventPayloads>(event: E, callback: (payload: EventPayloads[E]) => void): () => void {
-    if (!eventChannelSet.has(event)) throw new Error(`Unknown event channel: ${String(event)}`);
-    // The IpcRendererEvent (which exposes the sender) is dropped; only the payload reaches the page.
-    const listener = (_e: unknown, payload: EventPayloads[E]): void => callback(payload);
-    ipcRenderer.on(event, listener);
-    return () => {
-      ipcRenderer.removeListener(event, listener);
-    };
+    return subscribe(eventChannelSet, event, callback);
   },
 };
 

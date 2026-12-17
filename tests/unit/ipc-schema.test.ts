@@ -50,7 +50,7 @@ describe('IpcRegistry', () => {
     expect(bad.error?.code).toBe('INVALID_ARGUMENT');
     expect(handler).not.toHaveBeenCalled();
     expect(await call('tabs:close', { tabId: 'tab-1' })).toEqual({ ok: true, data: null });
-    expect(handler).toHaveBeenCalledWith({ tabId: 'tab-1' });
+    expect(handler).toHaveBeenCalledWith({ tabId: 'tab-1' }, expect.anything());
   });
   it('rejects untrusted senders without invoking the handler', async () => {
     const { reg, call } = setup(false);

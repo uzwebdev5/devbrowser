@@ -4,7 +4,7 @@
 
 Privacy-focused, AI-assisted desktop browser for Windows 10/11 x64, built on Electron (Chromium). Source of truth for requirements: `SPEC.md` (read-only). Detail docs: `docs/ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/SECURITY.md`, `docs/ROADMAP.md`, `docs/ENVIRONMENT.md` (written by the support agent).
 
-Status: Phase 1A (core browser shell) implemented; Phase 1B (New Tab content, bookmarks, history, downloads, SQLite) not started. Nothing else in this document describes working software until the matching roadmap acceptance criteria are tested.
+Status: Phase 1A (core browser shell) and Phase 1B (SQLite with migrations, session restore, history, bookmarks, downloads, address-bar autocomplete overlay, New Tab page) implemented and smoke-tested under Xvfb on Linux; Windows-specific behaviour is NOT verified. Phases 2-6 are not started. Nothing else in this document describes working software until the matching roadmap acceptance criteria are tested.
 
 ---
 
@@ -83,16 +83,22 @@ npm start            # electron-vite preview: run the built app
 npm run typecheck    # tsc --noEmit for node (electron, shared, tests) and web (src) projects
 npm test             # vitest run (unit tests in tests/unit)
 npm run test:watch   # vitest in watch mode
+npm run rebuild      # electron-rebuild for better-sqlite3 (normally unnecessary, see below)
 ```
+
+`npm install` also runs `scripts/postinstall.mjs`: a non-fatal `electron-rebuild` of `better-sqlite3`, then a check that the module loads in Node. better-sqlite3 13.x is N-API, so its prebuilt binary is ABI-stable and the same file serves Vitest (plain Node) and Electron; only on platforms without a prebuild is it compiled, and that build is N-API too, so tests keep working. Set `DEVBROWSER_SKIP_REBUILD=1` to skip the rebuild step. Unit tests use in-memory SQLite databases (`openMemoryDatabase()` in `database/index.ts`).
+
+Internal pages (`devbrowser://history` etc.) are served from `out/renderer`; under `npm run dev` run `npm run build` once first.
 
 Not available yet: `test:e2e` (Playwright, later phase), `dist:win` (electron-builder NSIS, Phase 6).
 
-Linux container smoke test (no display; uses xvfb; `--no-sandbox` is allowed ONLY here because the container runs as root, and `DEVBROWSER_TEST=1` is required so `app.enableSandbox()` does not override it):
+Linux container smoke test (no display; uses xvfb; `--no-sandbox` is allowed ONLY here because the container runs as root, and `DEVBROWSER_TEST=1` is required so `app.enableSandbox()` does not override it; the variable is honoured only when `!app.isPackaged`, a packaged build always enables the sandbox):
 
 ```
 npm run build
 DEVBROWSER_TEST=1 xvfb-run -a -s "-screen 0 1280x900x24" npx electron . --no-sandbox --disable-gpu --user-data-dir=/tmp/db-test
-# add --remote-debugging-port=9333 to drive the UI via CDP
+# add --remote-debugging-port=9333 to drive the UI via CDP (CDP key events skip before-input-event; use real X key events, e.g. python-xlib XTest, to test shortcuts)
+# data lives in <user-data-dir>/devbrowser.db; downloads go to app.getPath('downloads')
 ```
 
 ## 7. Technical risks

@@ -1,4 +1,9 @@
+import type { Suggestion } from '../address-bar/suggestions';
 import type { FindResult, TabDto, TabsSnapshot, UiCommand, WindowState } from '../browser/types';
+import type { Bookmark, BookmarkFolder, HistoryEntry } from '../data/types';
+import type { DownloadDto, DownloadsSummary } from '../downloads/types';
+import type { NewTabData } from '../newtab/types';
+import type { SpeedDialEntry } from '../schemas/settings';
 import type { BrowserSettings } from './contract';
 
 /** Payload type for each main -> chrome UI event channel. */
@@ -8,6 +13,33 @@ export interface EventPayloads {
   'ui:command': UiCommand;
   'window:state': WindowState;
   'settings:changed': BrowserSettings;
+  'downloads:summary': DownloadsSummary;
+}
+
+export interface SuggestState {
+  items: Suggestion[];
+  /** -1 = none selected (Enter submits the typed text). */
+  selected: number;
+}
+
+export interface OverlayEventPayloads {
+  'suggest:state': SuggestState;
+}
+
+export interface PageEventPayloads {
+  'downloads:updated': DownloadDto[];
+  /** Another part of the browser changed data this page shows: reload it. */
+  'data:changed': 'history' | 'bookmarks' | 'newtab';
+}
+
+export interface ImportExportResult {
+  /** False if the user cancelled the file dialog. */
+  done: boolean;
+  bookmarks?: number;
+  folders?: number;
+  duplicates?: number;
+  skipped?: number;
+  path?: string;
 }
 
 /** The only API the chrome UI gets: `window.devbrowser` (exposed by the preload via contextBridge). */
@@ -51,5 +83,75 @@ export interface DevBrowserApi {
   settings: {
     get(): Promise<BrowserSettings>;
   };
+  app: {
+    openPage(page: 'newtab' | 'history' | 'bookmarks' | 'downloads'): Promise<void>;
+  };
+  bookmarks: {
+    toggleCurrent(tabId: string): Promise<{ bookmarked: boolean }>;
+  };
+  suggest: {
+    query(text: string, anchor: { x: number; y: number; width: number }): Promise<void>;
+    /** Moves the highlighted row; `fill` is the text the address bar should show (null = keep). */
+    move(delta: 1 | -1): Promise<{ fill: string | null }>;
+    /** If a row is highlighted, main navigates to it and returns true; otherwise false (submit typed text). */
+    accept(): Promise<{ handled: boolean }>;
+    close(): Promise<void>;
+  };
+  downloads: {
+    summary(): Promise<DownloadsSummary>;
+  };
   on<E extends keyof EventPayloads>(event: E, callback: (payload: EventPayloads[E]) => void): () => void;
+}
+
+/** `window.devbrowserOverlay`: the suggestion popup view. */
+export interface OverlayApi {
+  choose(index: number): Promise<void>;
+  onState(callback: (state: SuggestState) => void): () => void;
+}
+
+export interface BookmarksData {
+  folders: BookmarkFolder[];
+  bookmarks: Bookmark[];
+}
+
+/** `window.devbrowserPage`: exposed only to devbrowser://history|bookmarks|downloads|newtab; main re-checks the host per channel. */
+export interface PageApi {
+  history: {
+    search(q: { text?: string; from?: number; to?: number; limit?: number; offset?: number }): Promise<{ entries: HistoryEntry[]; hasMore: boolean }>;
+    delete(id: string): Promise<void>;
+    clear(range: 'hour' | 'day' | 'week' | 'all'): Promise<void>;
+  };
+  bookmarks: {
+    list(): Promise<BookmarksData>;
+    search(text: string): Promise<Bookmark[]>;
+    add(b: { url: string; title?: string; folderId?: string | null }): Promise<Bookmark>;
+    update(b: { id: string; title?: string; url?: string; folderId?: string | null }): Promise<Bookmark>;
+    remove(id: string): Promise<void>;
+    createFolder(name: string, parentId?: string | null): Promise<BookmarkFolder>;
+    renameFolder(id: string, name: string): Promise<BookmarkFolder>;
+    moveFolder(id: string, parentId: string | null): Promise<BookmarkFolder>;
+    removeFolder(id: string): Promise<void>;
+    import(format: 'json' | 'html'): Promise<ImportExportResult>;
+    export(format: 'json' | 'html'): Promise<ImportExportResult>;
+  };
+  downloads: {
+    list(): Promise<DownloadDto[]>;
+    pause(id: string): Promise<void>;
+    resume(id: string): Promise<void>;
+    cancel(id: string): Promise<void>;
+    remove(id: string): Promise<void>;
+    open(id: string): Promise<void>;
+    showInFolder(id: string): Promise<void>;
+    clearFinished(): Promise<void>;
+  };
+  newtab: {
+    get(): Promise<NewTabData>;
+    navigate(input: string): Promise<void>;
+    addSite(title: string, url: string): Promise<SpeedDialEntry[]>;
+    updateSite(id: string, title: string, url: string): Promise<SpeedDialEntry[]>;
+    removeSite(id: string): Promise<SpeedDialEntry[]>;
+    chooseBackground(): Promise<{ changed: boolean }>;
+    clearBackground(): Promise<void>;
+  };
+  on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void;
 }
