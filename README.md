@@ -1,0 +1,65 @@
+# DevBrowser
+
+DevBrowser is a privacy-focused, AI-assisted desktop browser built on Electron, React and TypeScript. It aims to block trackers and ads by default, keep browsing data on the device, and offer built-in tools for working with pages and AI. Full product and design notes are in [DEVBROWSER.md](DEVBROWSER.md).
+
+## Status
+
+Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Later phases are listed in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Prerequisites
+
+### Windows
+
+- **Node.js 22 LTS** (https://nodejs.org)
+- **Git**
+- **Python 3** (any 3.x; used by node-gyp)
+- **Visual Studio 2022 or newer Build Tools** with the **"Desktop development with C++"** workload. `better-sqlite3` has no prebuilt binary, so `npm install` compiles it, and this workload provides the MSVC toolset and Windows SDK that node-gyp needs.
+
+  To install it:
+  1. Install "Build Tools for Visual Studio" from https://visualstudio.microsoft.com/downloads/ (Tools for Visual Studio section).
+  2. Open the **Visual Studio Installer**, click **Modify** on Build Tools.
+  3. Tick **Desktop development with C++**.
+  4. Click **Install** and wait for it to finish.
+
+End users of the packaged installer do not need any of this. These prerequisites are only for building from source.
+
+### Linux
+
+- Node.js 22 LTS, Git
+- `build-essential` and `python3` (for compiling `better-sqlite3`):
+
+  ```sh
+  sudo apt-get install -y build-essential python3
+  ```
+
+## Getting started
+
+```sh
+npm install        # compiles better-sqlite3 from source, then runs scripts/postinstall.mjs
+npm run build      # electron-vite build -> out/main, out/preload, out/renderer
+npm start          # run the built app
+npm test           # unit tests (Vitest)
+```
+
+For development with hot reload, run `npm run build` once first (internal pages are served from `out/renderer`), then `npm run dev`.
+
+## Troubleshooting
+
+### `gyp ERR! find VS ... missing any VC++ toolset` during `npm install`
+
+node-gyp found Visual Studio Build Tools, but the **"Desktop development with C++"** workload is not installed, so there is no C++ compiler.
+
+Fix:
+
+1. Install the workload as described in the Windows prerequisites above.
+2. Delete the `node_modules` folder in the project.
+3. Run `npm install` again.
+
+## Documentation
+
+- [DEVBROWSER.md](DEVBROWSER.md): product overview, decisions and risks
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): architecture and design notes
+- [docs/DATABASE.md](docs/DATABASE.md): schema and migrations
+- [docs/VERSIONS.md](docs/VERSIONS.md): pinned versions and compatibility checks
+- [docs/SECURITY.md](docs/SECURITY.md): security design
+- [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md), [docs/CI.md](docs/CI.md), [docs/ROADMAP.md](docs/ROADMAP.md)

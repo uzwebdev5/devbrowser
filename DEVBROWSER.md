@@ -86,7 +86,7 @@ npm run test:watch   # vitest in watch mode
 npm run rebuild      # electron-rebuild for better-sqlite3 (normally unnecessary, see below)
 ```
 
-`npm install` also runs `scripts/postinstall.mjs`: a non-fatal `electron-rebuild` of `better-sqlite3`, then a check that the module loads in Node. better-sqlite3 13.x is N-API, so its prebuilt binary is ABI-stable and the same file serves Vitest (plain Node) and Electron; only on platforms without a prebuild is it compiled, and that build is N-API too, so tests keep working. Set `DEVBROWSER_SKIP_REBUILD=1` to skip the rebuild step. Unit tests use in-memory SQLite databases (`openMemoryDatabase()` in `database/index.ts`).
+`better-sqlite3` 13.2.0 publishes no prebuilt binaries, so `npm install` compiles it from source with node-gyp on every platform (on Windows this needs Visual Studio Build Tools, see the README). Because it is N-API, one compiled binary works in both plain Node (Vitest) and Electron. `npm install` then runs `scripts/postinstall.mjs`: a non-fatal `electron-rebuild` of `better-sqlite3`, then a check that the module loads in Node. Set `DEVBROWSER_SKIP_REBUILD=1` to skip the rebuild step. Unit tests use in-memory SQLite databases (`openMemoryDatabase()` in `database/index.ts`).
 
 Internal pages (`devbrowser://history` etc.) are served from `out/renderer`; under `npm run dev` run `npm run build` once first.
 
@@ -117,7 +117,7 @@ Ranked risks:
 | # | Risk | Impact | Mitigation |
 |---|---|---|---|
 | R1 | Windows-only features unverifiable in the container (DPAPI, VPN, installer) | Vault and VPN claims could be wrong | Abstract behind interfaces, unit-test with fakes at the boundary only (fakes never in product), maintain a manual Windows test checklist, require real-Windows sign-off before Phase 3 vault, Phase 5, Phase 6 completion |
-| R2 | Native modules (SQLite driver, argon2) must be built for the Electron ABI and for win32-x64, not the container's Node 22 | Build failures, runtime ABI mismatch | Prefer prebuilt binaries; verify with `electron-rebuild`/prebuild for win32-x64; decision D1/D5 weighs this; no cross-platform assumption |
+| R2 | Native modules (SQLite driver, argon2) must be built for the Electron ABI and for win32-x64, not the container's Node 22 | Build failures, runtime ABI mismatch | better-sqlite3 13.2.0 ships no prebuilds, so it is compiled from source (node-gyp, needs MSVC + Windows SDK on Windows); N-API keeps one binary valid for Node and Electron; verify the Electron build with `npm run rebuild` on win32-x64; decision D1/D5 weighs this |
 | R3 | Native `WebContentsView` layering: HTML overlays (menus, dropdowns, shield popup, autocomplete) render under native page views; side panel resizing; focus and shortcut handling split between chrome view and page views | UI bugs, broken Ctrl+L/Ctrl+T when page has focus | Main-owned layout manager, top overlay view for popups, `before-input-event` shortcut interception on every tab view, early spike in Phase 1 |
 | R4 | Content blocking limits: Electron has `webRequest` only (no declarativeNetRequest for web pages, one listener per event per session), no cosmetic filtering built in, no service-worker/WebSocket-perfect coverage; EasyList syntax is large | Cannot block "all" ads; perf cost; false positives breaking sites | Never claim complete blocking; indexed matcher; per-site allowlist; D3 engine decision; benchmark in Phase 2 |
 | R5 | Vault design mistakes (key handling, autofill to wrong origin, plaintext leakage in JS memory/logs/crash dumps, clipboard history) | Credential theft | Crypto design in `docs/SECURITY.md`, versioned format, third-party crypto review before calling it production, no custom primitives, tests for origin matching |
@@ -132,7 +132,7 @@ Ranked risks:
 Approved by the project owner on 2026-12-17, exactly as recommended. Each entry lists the chosen option; the trade-off text is kept short. Where a decision carries a condition, the condition is stated.
 
 ### D1. SQLite driver: APPROVED by owner on 2026-12-17
-- Chosen: A. `better-sqlite3`. Native module: needs Electron-ABI rebuild and Windows prebuilds; `asarUnpack` for the `.node` file. All access behind a repository layer so B (`node:sqlite`) can be swapped in later.
+- Chosen: A. `better-sqlite3`. Native module: no prebuilt binaries exist, so it is compiled from source on install (Windows needs Visual Studio Build Tools); N-API, so the compiled binary works for both Node and Electron; `asarUnpack` for the `.node` file. All access behind a repository layer so B (`node:sqlite`) can be swapped in later.
 
 ### D2. Build tooling: APPROVED by owner on 2026-12-17
 - Chosen: A. `electron-vite` (main/preload/renderer, multi-page renderer entries). Trade-off: single-maintainer risk.
