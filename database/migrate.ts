@@ -35,8 +35,21 @@ export interface MigrateResult {
   backupPath?: string;
 }
 
+/** Line endings must not matter: a Windows checkout may turn LF into CRLF (git autocrlf), which is not a content change. */
+export function normalizeSql(sql: string): string {
+  return sql.replace(/\r\n?/g, '\n');
+}
+
+const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+
+/** SHA-256 of the migration text with line endings normalised to LF. */
 export function checksum(sql: string): string {
-  return createHash('sha256').update(sql, 'utf8').digest('hex');
+  return sha(normalizeSql(sql));
+}
+
+/** Hash of the CRLF form of the same text, as stored by databases created from a CRLF checkout before normalisation existed. */
+function crlfChecksum(sql: string): string {
+  return sha(normalizeSql(sql).replace(/\n/g, '\r\n'));
 }
 
 const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -76,11 +89,24 @@ export function runMigrations(db: Db, migrations: readonly Migration[], opts: Mi
   for (const row of db.prepare('SELECT version, name, checksum FROM schema_migrations').all() as { version: number; name: string; checksum: string }[]) {
     applied.set(row.version, row);
   }
+  const legacy: Migration[] = [];
   for (const [version, row] of applied) {
     const m = migrations[version - 1];
     if (!m) throw new MigrationError('NEWER_DATABASE', `Database contains migration v${version} unknown to this build.`);
-    if (row.checksum !== checksum(m.sql)) {
-      throw new MigrationError('CHECKSUM_MISMATCH', `Migration ${m.name} was modified after it was applied (checksum mismatch).`);
+    if (row.checksum === checksum(m.sql)) continue;
+    // Same text with CRLF line endings: not a content change; the stored hash is rewritten below.
+    if (row.checksum === crlfChecksum(m.sql)) legacy.push(m);
+    else throw new MigrationError('CHECKSUM_MISMATCH', `Migration ${m.name} was modified after it was applied (checksum mismatch).`);
+  }
+  if (legacy.length > 0) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const upd = db.prepare('UPDATE schema_migrations SET checksum = ? WHERE version = ?');
+      for (const m of legacy) upd.run(checksum(m.sql), m.version);
+      db.exec('COMMIT');
+    } catch (err) {
+      if (db.inTransaction) db.exec('ROLLBACK');
+      throw new MigrationError('FAILED', `Could not normalise migration checksums: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -97,7 +123,7 @@ export function runMigrations(db: Db, migrations: readonly Migration[], opts: Mi
     try {
       db.exec('BEGIN IMMEDIATE');
       try {
-        db.exec(m.sql);
+        db.exec(normalizeSql(m.sql));
         db.prepare('INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)').run(m.version, m.name, checksum(m.sql), now());
         db.pragma(`user_version = ${m.version}`);
         const violations = db.pragma('foreign_key_check') as unknown[];

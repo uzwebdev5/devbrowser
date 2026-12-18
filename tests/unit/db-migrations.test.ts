@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,6 +64,40 @@ describe('migrations', () => {
     const tampered: Migration[] = [{ ...(MIGRATIONS[0] as Migration), sql: `${(MIGRATIONS[0] as Migration).sql}\n-- edited` }];
     expect(() => runMigrations(db, tampered)).toThrow(MigrationError);
     expect(() => runMigrations(db, tampered)).toThrow(/checksum/);
+  });
+
+  it('accepts a database whose stored hashes are of the CRLF text and rewrites them to the LF hash', () => {
+    const db = openMemoryDatabase();
+    runMigrations(db, MIGRATIONS);
+    const crlfHash = (sql: string): string => createHash('sha256').update(sql.replace(/\r\n?/g, '\n').replace(/\n/g, '\r\n'), 'utf8').digest('hex');
+    for (const m of MIGRATIONS) db.prepare('UPDATE schema_migrations SET checksum = ? WHERE version = ?').run(crlfHash(m.sql), m.version);
+    // The build now carries CRLF text (as a Windows checkout would) and the stored rows are CRLF-hashed.
+    const crlfBuild = MIGRATIONS.map((m) => ({ ...m, sql: m.sql.replace(/\r\n?/g, '\n').replace(/\n/g, '\r\n') }));
+    expect(runMigrations(db, crlfBuild).applied).toEqual([]);
+    const rows = db.prepare('SELECT version, checksum FROM schema_migrations ORDER BY version').all() as { version: number; checksum: string }[];
+    expect(rows.map((r) => r.checksum)).toEqual(MIGRATIONS.map((m) => checksum(m.sql)));
+    // And the LF build opens it too (and a CRLF-text build hashes the same as LF text).
+    expect(runMigrations(db, MIGRATIONS).applied).toEqual([]);
+    expect(checksum(crlfBuild[0]!.sql)).toBe(checksum(MIGRATIONS[0]!.sql));
+  });
+
+  it('still refuses real content changes in a CRLF-hashed database', () => {
+    const db = openMemoryDatabase();
+    runMigrations(db, MIGRATIONS);
+    db.prepare('UPDATE schema_migrations SET checksum = ? WHERE version = 1').run(createHash('sha256').update('something else\r\n', 'utf8').digest('hex'));
+    expect(() => runMigrations(db, MIGRATIONS)).toThrow(/checksum/);
+    const tampered = MIGRATIONS.map((m) => (m.version === 1 ? { ...m, sql: `${m.sql}\n-- edit` } : m));
+    const db2 = openMemoryDatabase();
+    runMigrations(db2, MIGRATIONS);
+    expect(() => runMigrations(db2, tampered)).toThrow(MigrationError);
+  });
+
+  it('leaves an existing LF database untouched', () => {
+    const db = openMemoryDatabase();
+    runMigrations(db, MIGRATIONS);
+    const before = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
+    expect(runMigrations(db, MIGRATIONS).applied).toEqual([]);
+    expect(db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()).toEqual(before);
   });
 
   it('refuses a database newer than the build and a gapped list', () => {
