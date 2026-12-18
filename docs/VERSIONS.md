@@ -56,4 +56,4 @@ Environment: Node v22.23.5, npm 10.9.9, Linux. Probe dir: `/tmp/claude-0/s/28208
 - electron-builder NSIS packaging for Windows x64 (not attempted).
 - Vitest run (not attempted; only install and peer resolution checked).
 
-Phase 6 notes: `overrides` pin `tar` 8.1.9 and `semver` 7.8.6 (for electron-updater) to clear audit advisories. `electron`, `react`, `react-dom`, `lucide-react`, `zustand` are devDependencies (bundled or supplied by the packager).
+Phase 6 notes: `overrides` pin `semver` 7.8.6 (for electron-updater only) to clear an audit advisory. A `tar` 8.1.9 override was tried and removed: it breaks node-gyp 12.4.0 (needs tar ^7.5.4), so the dev-only tar advisory stays open. `electron`, `react`, `react-dom`, `lucide-react`, `zustand` are devDependencies (bundled or supplied by the packager).

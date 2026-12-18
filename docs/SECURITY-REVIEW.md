@@ -29,9 +29,10 @@ Not verified: that embedded ASAR integrity validation works with the Windows NSI
 ## 3. Dependency audit
 
 - `npm audit --omit=dev`: 0 vulnerabilities (runtime set: `@anthropic-ai/sdk`, `@ghostery/adblocker`, `better-sqlite3`, `electron-updater`, `zod`).
-- Fixed by exact-version `overrides` in `package.json`: `tar` 8.1.9 (high, via the build chain) and `semver` 7.8.6 for `electron-updater` (runtime path).
+- Fixed by an exact-version `overrides` entry: `semver` 7.8.6 for `electron-updater` (runtime path).
+- Open, high, dev-only: `tar` <= 8.0.1 (several symlink-extraction advisories) via `node-gyp` and `app-builder-lib`, both of which require tar 7. The fixed tar 8.x changed its extract API and breaks node-gyp 12.4.0 (`npm ci` fails while extracting Node headers), so an override to tar 8 was tried and REVERTED. It is a build-time tool that only extracts archives from nodejs.org and the npm registry; it is not shipped. Re-check when node-gyp supports tar 8.
 - Open, dev-only (electron-builder chain: `glob`, `minimatch`, `semver` in `app-builder-lib`, `@electron/asar` and similar), moderate: ReDoS and glob-amplification advisories that need attacker-controlled patterns or ranges at build time. They are not shipped in the app. Fixing needs `npm audit fix --force` (breaking, downgrades electron-builder), so they are left open and listed here.
-- Not verified: `node-gyp` rebuild of better-sqlite3 against tar 8 (Electron headers are blocked in the container); CI and the owner's `npm install` will show it.
+- Verified: `rm -rf node_modules && npm ci` succeeds locally (node-gyp downloads headers and configures; better-sqlite3 rebuild completes) after the tar override was removed.
 - `electron`, `react`, `react-dom`, `lucide-react`, `zustand` moved to devDependencies (the renderer is bundled by Vite; Electron is supplied by the packager). Runtime attack surface of `node_modules` in the installer is therefore the five packages above.
 
 ## 4. Updates

@@ -147,7 +147,7 @@ export async function launch(opts: { userData?: string; env?: Record<string, str
 }
 
 export function cleanup(userData: string): void {
-  rmSync(userData, { recursive: true, force: true });
+  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
 /** Read-only look into the profile database (use only after the app has quit, so WAL is checkpointed or readable). */

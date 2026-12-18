@@ -426,7 +426,7 @@ Phase 5 items (64-74) were approved on 2026-12-18 (above). Phase 6 items are num
 80. **`devbrowser://settings/vpn` route** was missing from the protocol handler allowlist (bug fix), plus new `/about` and `/performance` routes; asset paths with encoded slashes are now rejected.
 81. **Test-only hooks**: about:blank placeholders for restored background tabs, `/shortcut` and `/discard` control routes, all gated by `DEVBROWSER_TEST=1` and not packaged. Reason: Playwright hangs on launch when 3 or more never-loaded tab targets exist.
 82. **`DEVBROWSER_SMOKE_QUIT=1`** is honoured only in packaged builds; it writes `smoke-ok.json` and quits (used by CI install smoke).
-83. **Dependency overrides** `tar` 8.1.9 and `semver` 7.8.6 (electron-updater), and moving `electron`, `react`, `react-dom`, `lucide-react`, `zustand` to devDependencies.
+83. **Dependency overrides**: only `semver` 7.8.6 (electron-updater). The `tar` 8 override was removed because node-gyp 12 needs tar 7 (`npm ci` broke); the dev-only tar advisory stays open (SECURITY-REVIEW.md). Also moving `electron`, `react`, `react-dom`, `lucide-react`, `zustand` to devDependencies.
 84. **Uninstaller prompts**: keep user data by default; separate question to remove only `DevBrowser - <id>` VPN profiles via a fixed script; silent uninstall and updates keep everything.
 85. **Installer languages**: only en-US Chromium locale packs are shipped (smaller installer); per-user install by default, folder choice allowed.
 86. **Filter-list parsing stays on the main thread**; moving to a worker_thread was judged not low-risk (docs/PERFORMANCE.md).
