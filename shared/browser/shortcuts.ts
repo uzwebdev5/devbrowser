@@ -23,6 +23,7 @@ export type ShortcutCommand =
   | 'open-downloads'
   | 'open-bookmarks'
   | 'new-incognito-window'
+  | 'toggle-ai'
   | `workspace-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyInput {
@@ -62,6 +63,7 @@ export function matchShortcut(input: KeyInput): ShortcutCommand | null {
     if (key === 'r') return 'reload';
     if (key === 'o') return 'open-bookmarks';
     if (key === 'n') return 'new-incognito-window';
+    if (key === 'y') return 'toggle-ai';
     if (key === '+' || key === '=') return 'zoom-in';
     return null;
   }

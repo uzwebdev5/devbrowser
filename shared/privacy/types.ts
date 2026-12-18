@@ -1,4 +1,5 @@
 /** DTOs for the privacy features (DevShield, permissions, privacy settings). No runtime dependencies. */
+import type { ConsentPromptState, TranslatePopupState } from '../ai/types';
 import type { PermissionKind, PermissionSetting } from './permissions';
 import type { SaveLoginPromptState } from '../vault/types';
 
@@ -102,7 +103,9 @@ export interface PermissionPromptState {
 export type PanelState =
   | { kind: 'shield'; shield: ShieldPopupState }
   | { kind: 'permission'; prompt: PermissionPromptState }
-  | { kind: 'save-login'; login: SaveLoginPromptState };
+  | { kind: 'save-login'; login: SaveLoginPromptState }
+  | { kind: 'ai-consent'; consent: ConsentPromptState }
+  | { kind: 'translate'; translate: TranslatePopupState };
 
 export type PanelAction =
   | { type: 'shield-set-site'; enabled: boolean }
@@ -112,6 +115,9 @@ export type PanelAction =
   | { type: 'login-save'; id: string; masterPassword?: string }
   | { type: 'login-never'; id: string }
   | { type: 'login-dismiss'; id: string }
+  | { type: 'ai-consent-answer'; id: string; answer: 'once' | 'always' | 'cancel' }
+  | { type: 'translate-popup-close' }
+  | { type: 'translate-popup-copy' }
   | { type: 'close' };
 
 export const PRIVACY_LIMITS = {

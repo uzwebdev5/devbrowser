@@ -48,6 +48,8 @@ const api: DevBrowserApi = {
     manage: () => call('workspaces:chromeManage'),
     openMenu: (x, y) => call('workspaces:openMenu', { x: Math.round(x), y: Math.round(y) }),
   },
+  ai: { toggleSidebar: () => call('ai:toggleSidebar') },
+  translate: { barAction: (tabId, action) => call('translate:barAction', { tabId, action }) },
   vault: { openMenu: (x, y) => call('vault:openMenu', { x: Math.round(x), y: Math.round(y) }) },
   bookmarks: { toggleCurrent: (tabId) => call('bookmarks:toggleCurrent', { tabId }) },
   suggest: {

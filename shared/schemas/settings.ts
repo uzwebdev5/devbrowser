@@ -34,6 +34,16 @@ export const SETTINGS_SCHEMAS = {
   /** Exact origins for which the save-login prompt is suppressed ("Never for this site"). */
   'vault.never_save': z.array(z.string().min(1).max(300)).max(1000),
   'vault.last_backup_at': z.number().int().min(0).nullable(),
+  /** DevAI: provider kind used by the sidebar (null = none chosen) and the chosen model per provider kind. */
+  'ai.provider': z.enum(['openai', 'anthropic', 'gemini']).nullable(),
+  'ai.models': z.record(z.string().max(32), z.string().max(200)),
+  /** DevTranslate preferences. */
+  'translate.provider': z.enum(['google', 'libretranslate', 'ai']).nullable(),
+  'translate.target': z.enum(['uz', 'en', 'ru', 'tr', 'de', 'fr', 'es', 'zh']),
+  'translate.auto_detect': z.boolean(),
+  'translate.never_languages': z.array(z.string().min(1).max(16)).max(100),
+  'translate.never_sites': z.array(z.string().min(1).max(253)).max(1000),
+  'translate.store_excerpts': z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMAS;
@@ -52,6 +62,14 @@ export const SETTING_DEFAULTS: { [K in SettingKey]: SettingValue<K> } = {
   'vault.autolock_minutes': 5,
   'vault.never_save': [],
   'vault.last_backup_at': null,
+  'ai.provider': null,
+  'ai.models': {},
+  'translate.provider': null,
+  'translate.target': 'en',
+  'translate.auto_detect': true,
+  'translate.never_languages': [],
+  'translate.never_sites': [],
+  'translate.store_excerpts': false,
 };
 
 export function isSettingKey(key: string): key is SettingKey {

@@ -1,7 +1,7 @@
 import { app, type WebContents } from 'electron';
 import { isAllowedPageNavigation } from '../../../shared/address-bar/url-policy';
 
-export type WebContentsRole = 'chrome' | 'tab' | 'overlay';
+export type WebContentsRole = 'chrome' | 'tab' | 'overlay' | 'sidebar';
 
 /** role registry: a webContents without a role may not navigate anywhere. */
 const roles = new Map<number, WebContentsRole>();
@@ -33,7 +33,7 @@ export function installGlobalGuards(allowedChromeOrigins: readonly string[]): vo
         if (!isAllowedPageNavigation(url)) e.preventDefault();
         return;
       }
-      if (role === 'chrome' || role === 'overlay') {
+      if (role === 'chrome' || role === 'overlay' || role === 'sidebar') {
         let origin = '';
         try {
           const u = new URL(url);

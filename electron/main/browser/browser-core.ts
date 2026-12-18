@@ -1,4 +1,4 @@
-import { BaseWindow, Menu, WebContentsView, dialog, nativeTheme, type MenuItemConstructorOptions, type WebContents } from 'electron';
+import { BaseWindow, Menu, WebContentsView, clipboard, dialog, nativeTheme, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import type { SearchEngine } from '../../../shared/address-bar/search-engines';
 import type { HistoryTransition } from '../../../shared/data/types';
 import { normalizeBookmarkUrl } from '../../../shared/bookmarks/url';
@@ -26,6 +26,14 @@ import type { WorkspaceDeleteTarget, WorkspaceDto, WorkspacesState } from '../..
 import type { WorkspaceService } from '../workspaces/workspace-service';
 import type { WorkspaceSessions } from '../workspaces/workspace-sessions';
 import type { VaultController } from '../vault/vault-controller';
+import { AiSidebar } from '../ai/ai-sidebar';
+import { MemoryConversationStore, type ConversationStore } from '../ai/conversation-store';
+import { WebContentsPageHost } from '../ai/electron-page-host';
+import { readPage } from '../ai/page-host';
+import type { SendContext } from '../ai/ai-service';
+import { PageTranslator } from '../translate/page-translator';
+import { isAllowedPageNavigation } from '../../../shared/address-bar/url-policy';
+import type { AiEvent, ConsentAnswer, ConsentPromptState, TranslateBarState, TranslatePopupState } from '../../../shared/ai/types';
 
 const DEFAULT_TOP_INSET = 80;
 
@@ -55,6 +63,9 @@ export interface BrowserCoreOptions {
   /** Shield popup / permission prompt panel. */
   panelPreloadPath: string;
   panelUrl: string;
+  /** DevAI sidebar view. */
+  sidebarPreloadPath: string;
+  sidebarUrl: string;
   /** True for an incognito window: nothing it does is persisted (see incognito-session.ts). */
   incognito: boolean;
   privacy: WindowPrivacy;
@@ -79,6 +90,8 @@ export interface WindowPrivacy {
 }
 
 const SHIELD_PANEL = { width: 320, height: 372 };
+const CONSENT_PANEL = { width: 420, height: 318 };
+const TRANSLATE_PANEL = { width: 420, height: 300 };
 const PERMISSION_PANEL = { width: 392, height: 196 };
 
 /**
@@ -91,8 +104,18 @@ export class BrowserCore implements TabHost {
   readonly tabs: TabManager;
   readonly overlay: SuggestOverlay;
   readonly panel: PanelOverlay;
+  readonly sidebar: AiSidebar;
+  readonly translator: PageTranslator;
   readonly incognito: boolean;
+  /** Chats of a private window live here (memory only); normal windows use the database repository. */
+  private readonly aiStore: ConversationStore;
+  private readonly translateBars = new Map<string, TranslateBarState>();
+  private readonly consentWaiters = new Map<string, (a: ConsentAnswer) => void>();
+  private consentChain: Promise<unknown> = Promise.resolve();
+  private consentSeq = 0;
+  private popup: TranslatePopupState | null = null;
   private readonly promptQueue: PromptQueue;
+  private readonly pageHost: WebContentsPageHost;
   private readonly disposers: (() => void)[] = [];
   private topInset = DEFAULT_TOP_INSET;
   private htmlFullscreen = false;
@@ -143,6 +166,22 @@ export class BrowserCore implements TabHost {
       navigate: (url) => this.navigateActive(url),
     });
     this.panel = new PanelOverlay({ window: this.window, session: opts.uiSession, preloadPath: opts.panelPreloadPath, url: opts.panelUrl });
+    this.sidebar = new AiSidebar({ window: this.window, session: opts.uiSession, preloadPath: opts.sidebarPreloadPath, url: opts.sidebarUrl });
+    this.aiStore = opts.incognito ? new MemoryConversationStore() : opts.services.repos.ai;
+    const host = new WebContentsPageHost((tabId) => this.tabs.webContentsFor(tabId));
+    this.pageHost = host;
+    this.translator = new PageTranslator({
+      host,
+      svc: opts.services.translate,
+      settings: opts.services.settings,
+      consent: opts.services.consent,
+      incognito: opts.incognito,
+      workspaceId: () => (opts.incognito ? null : (opts.workspaceSupport?.service.activeId() ?? null)),
+      askConsent: (p) => this.askConsent(p),
+      onBar: (tabId, state) => this.setBar(tabId, state),
+      onPopup: (state) => this.showTranslatePopup(state),
+      openSettings: () => this.tabs.openInternal('settings', '/ai'),
+    });
     this.promptQueue = new PromptQueue((cur, queued) => this.onPromptChange(cur, queued));
 
     const { bookmarks, history } = opts.services;
@@ -188,6 +227,11 @@ export class BrowserCore implements TabHost {
     // touch the window (TabManager asks isWindowDestroyed()).
     this.window.on('closed', () => {
       this.promptQueue.cancelAll();
+      for (const [, resolve] of this.consentWaiters) resolve('cancel');
+      this.consentWaiters.clear();
+      this.opts.services.ai.cancelAllFor(this.aiStore.listConversations(1000).map((c) => `${c.id}:`));
+      this.translator.dispose();
+      this.sidebar.destroy();
       for (const d of this.disposers.splice(0)) d();
       this.overlay.destroy();
       this.panel.destroy();
@@ -218,6 +262,7 @@ export class BrowserCore implements TabHost {
       this.chromeView.webContents === wc ||
       this.overlay.webContents === wc ||
       this.panel.webContents === wc ||
+      this.sidebar.webContents === wc ||
       this.tabs.tabIdForWebContents(wc) !== null
     );
   }
@@ -267,10 +312,33 @@ export class BrowserCore implements TabHost {
       height: height ?? 0,
       topInset: this.topInset,
       htmlFullscreen: this.htmlFullscreen,
+      rightInset: this.sidebar.isOpen ? this.sidebarWidth(width ?? 0) : 0,
     });
     this.chromeView.setBounds(layout.chrome);
     this.chromeView.setVisible(layout.chromeVisible);
+    if (this.sidebar.isOpen) this.sidebar.setBounds(layout.sidebar);
     this.tabs.activeView()?.setBounds(layout.content);
+  }
+
+  private sidebarWidth(windowWidth: number): number {
+    return windowWidth < 900 ? 300 : 380;
+  }
+
+  /** Opens or closes the DevAI sidebar; the page view resizes beside it. */
+  toggleSidebar(open?: boolean): void {
+    if (this.window.isDestroyed()) return;
+    const want = open ?? !this.sidebar.isOpen;
+    if (want === this.sidebar.isOpen) return;
+    if (want) {
+      const [width, height] = this.window.getContentSize();
+      const layout = computeLayout({ width: width ?? 0, height: height ?? 0, topInset: this.topInset, htmlFullscreen: false, rightInset: this.sidebarWidth(width ?? 0) });
+      this.sidebar.open(layout.sidebar);
+    } else {
+      this.sidebar.close();
+    }
+    this.applyLayout();
+    if (want) this.sidebar.focus();
+    this.send('ai:sidebarOpen', this.sidebar.isOpen);
   }
 
   setTopInset(top: number): void {
@@ -314,7 +382,7 @@ export class BrowserCore implements TabHost {
     this.window.contentView.addChildView(view);
     const [width, height] = this.window.getContentSize();
     view.setBounds(
-      computeLayout({ width: width ?? 0, height: height ?? 0, topInset: this.topInset, htmlFullscreen: this.htmlFullscreen }).content,
+      computeLayout({ width: width ?? 0, height: height ?? 0, topInset: this.topInset, htmlFullscreen: this.htmlFullscreen, rightInset: this.sidebar.isOpen ? this.sidebarWidth(width ?? 0) : 0 }).content,
     );
   }
 
@@ -336,6 +404,8 @@ export class BrowserCore implements TabHost {
       this.lastActiveWc = activeWc;
       if (this.panel.current?.kind === 'shield') this.panel.hide();
       this.promptQueue.setVisible(activeWc);
+      this.send('translate:bar', (snapshot.activeId ? this.translateBars.get(snapshot.activeId) : undefined) ?? { kind: 'none' });
+      if (snapshot.activeId) void this.translator.maybeOffer(snapshot.activeId).catch(() => undefined);
     }
   }
   private lastActiveWc: number | null = null;
@@ -523,12 +593,129 @@ export class BrowserCore implements TabHost {
       case 'close':
         if (this.panel.current?.kind === 'shield') this.panel.hide();
         break;
+      case 'ai-consent-answer': {
+        const resolve = this.consentWaiters.get(action.id);
+        if (resolve) {
+          this.consentWaiters.delete(action.id);
+          resolve(action.answer);
+        }
+        break;
+      }
+      case 'translate-popup-close':
+        this.translator.cancelPopup();
+        this.popup = null;
+        if (this.panel.current?.kind === 'translate') this.panel.hide();
+        break;
+      case 'translate-popup-copy':
+        if (this.popup?.result) clipboard.writeText(this.popup.result);
+        break;
       case 'login-save':
       case 'login-never':
       case 'login-dismiss':
         void this.opts.vault?.handlePanelAction(this, action).catch((e: unknown) => console.error('[vault]', e instanceof Error ? e.message : e));
         break;
     }
+  }
+
+  // ---------- DevAI sidebar, consent, DevTranslate ----------
+  /** Window-specific pieces the chat flow needs (page text via the isolated world, consent overlay, conversation store). */
+  aiContext(): SendContext {
+    return {
+      incognito: this.incognito,
+      store: this.aiStore,
+      emit: (e: AiEvent) => this.sidebar.send('ai:event', e),
+      readPage: async () => {
+        const tabId = this.tabs.activeTabId();
+        return tabId ? readPage(this.pageHost, tabId) : null;
+      },
+      askConsent: (p) => this.askConsent(p),
+      workspaceId: this.incognito ? null : (this.opts.workspaceSupport?.service.activeId() ?? null),
+    };
+  }
+
+  async aiPageInfo(): Promise<{ readable: boolean; host: string | null; selectionChars: number }> {
+    const tabId = this.tabs.activeTabId();
+    const info = tabId ? this.pageHost.info(tabId) : null;
+    if (!tabId || !info) return { readable: false, host: null, selectionChars: 0 };
+    const page = await readPage(this.pageHost, tabId, 500);
+    return { readable: true, host: info.host, selectionChars: page?.selection.length ?? 0 };
+  }
+
+  /** Link clicked in an AI answer: a NEW tab through the normal navigation policy (http/https only). */
+  openAiLink(url: string): void {
+    if (!isAllowedPageNavigation(url)) throw new IpcHandlerError('INVALID_ARGUMENT', 'Only http and https links can be opened.');
+    this.tabs.create({ url, activate: true });
+  }
+
+  /** Consent overlay: serialised (one at a time) and kept above the page until answered. */
+  askConsent(p: Omit<ConsentPromptState, 'id'>): Promise<ConsentAnswer> {
+    const run = async (): Promise<ConsentAnswer> => {
+      if (this.window.isDestroyed()) return 'cancel';
+      while (this.panel.current?.kind === 'permission' && !this.window.isDestroyed()) await new Promise((r) => setTimeout(r, 250));
+      const id = `consent-${++this.consentSeq}`;
+      const answer = new Promise<ConsentAnswer>((resolve) => this.consentWaiters.set(id, resolve));
+      const [w] = this.window.getContentSize();
+      const width = CONSENT_PANEL.width;
+      this.overlay.close();
+      void this.panel.show({ kind: 'ai-consent', consent: { ...p, id } }, { x: Math.max(0, Math.round(((w ?? width) - width) / 2)), y: this.topInset + 8, ...CONSENT_PANEL });
+      const a = await answer;
+      if (this.panel.current?.kind === 'ai-consent') this.panel.hide();
+      return a;
+    };
+    const next = this.consentChain.then(run, run);
+    this.consentChain = next.catch(() => undefined);
+    return next;
+  }
+
+  private setBar(tabId: string, state: TranslateBarState): void {
+    if (state.kind === 'none') this.translateBars.delete(tabId);
+    else this.translateBars.set(tabId, state);
+    if (tabId === this.tabs.activeTabId()) this.send('translate:bar', state);
+  }
+
+  showTranslatePopup(state: TranslatePopupState | null): void {
+    if (this.window.isDestroyed()) return;
+    this.popup = state;
+    if (!state) {
+      if (this.panel.current?.kind === 'translate') this.panel.hide();
+      return;
+    }
+    const [w] = this.window.getContentSize();
+    const width = TRANSLATE_PANEL.width;
+    const bounds = { x: Math.max(0, Math.round(((w ?? width) - width) / 2)), y: this.topInset + 8, ...TRANSLATE_PANEL };
+    if (this.panel.current?.kind === 'translate') this.panel.update({ kind: 'translate', translate: state });
+    else if (!this.panel.current || this.panel.current.kind === 'shield') void this.panel.show({ kind: 'translate', translate: state }, bounds);
+  }
+
+  /** Context menu on selected page text. Native menu (draws above the page views). */
+  pageSelectionMenu(tabId: string, selectionText: string): void {
+    if (!this.pageHost.info(tabId)) return;
+    const text = selectionText.trim();
+    Menu.buildFromTemplate([
+      { label: 'Copy', role: 'copy' },
+      { type: 'separator' },
+      { label: 'Translate selection', click: () => void this.translator.translateSelection(tabId, text) },
+      {
+        label: 'Ask DevAI about selection',
+        click: () => {
+          this.toggleSidebar(true);
+        },
+      },
+    ]).popup();
+  }
+
+  pageNavigating(tabId: string): void {
+    this.translator.reset(tabId);
+  }
+
+  pageLoaded(tabId: string): void {
+    if (tabId !== this.tabs.activeTabId()) return;
+    setTimeout(() => void this.translator.maybeOffer(tabId).catch(() => undefined), 600);
+  }
+
+  tabDestroyed(tabId: string): void {
+    this.translator.reset(tabId, true);
+    this.translateBars.delete(tabId);
   }
 
   // ---------- commands (shortcuts + menus) ----------
@@ -592,6 +779,9 @@ export class BrowserCore implements TabHost {
         break;
       case 'new-incognito-window':
         this.opts.openIncognitoWindow();
+        break;
+      case 'toggle-ai':
+        this.toggleSidebar();
         break;
       default: {
         // workspace-1 .. workspace-9: jump to the n-th workspace (Ctrl+Shift+1..9)
@@ -749,6 +939,7 @@ export class BrowserCore implements TabHost {
       { label: 'Bookmarks', accelerator: 'Ctrl+Shift+O', click: () => this.onShortcut('open-bookmarks') },
       { label: 'History', accelerator: 'Ctrl+H', click: () => this.onShortcut('open-history') },
       { label: 'Downloads', accelerator: 'Ctrl+J', click: () => this.onShortcut('open-downloads') },
+      { label: 'DevAI sidebar', accelerator: 'Ctrl+Shift+Y', click: () => this.onShortcut('toggle-ai') },
       { label: 'DevVault (passwords)', click: () => this.tabs.openInternal('vault') },
       { label: 'Settings and privacy', click: () => this.tabs.openInternal('settings', '/privacy') },
       ...(this.opts.workspaceSupport && !this.incognito

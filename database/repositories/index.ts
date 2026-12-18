@@ -9,6 +9,7 @@ import { SqliteSearchEngineRepository, type SearchEngineRepository } from './sea
 import { SqliteSessionRepository, type SessionRepository } from './session-repository';
 import { SqliteWorkspaceRepository, type WorkspaceRepository } from './workspace-repository';
 import { SqliteVaultRepository, type VaultRepository } from './vault-repository';
+import { SqliteAiRepository, type AiRepository } from './ai-repository';
 import { SqliteSettingsRepository, type SettingsRepository } from './settings-repository';
 
 export interface Repositories {
@@ -23,6 +24,7 @@ export interface Repositories {
   permissions: PermissionStore;
   workspaces: WorkspaceRepository;
   vault: VaultRepository;
+  ai: AiRepository;
 }
 
 export function createRepositories(db: Db, now: () => number = Date.now, activeWorkspace: () => string | null = () => null): Repositories {
@@ -38,6 +40,7 @@ export function createRepositories(db: Db, now: () => number = Date.now, activeW
     permissions: new SqlitePermissionRepository(db, now),
     workspaces: new SqliteWorkspaceRepository(db, now),
     vault: new SqliteVaultRepository(db, now),
+    ai: new SqliteAiRepository(db, now),
   };
 }
 
@@ -46,6 +49,7 @@ export { NullDownloadRepository };
 export type { FilterListRecord, FilterListPatch } from './filter-list-repository';
 export type { BlockedAggregate, BlockedSummaryRow } from './shield-repository';
 export type { PermissionRecord } from './permission-repository';
-export type { WorkspaceRepository, VaultRepository };
+export type { WorkspaceRepository, VaultRepository, AiRepository };
+export type { AiKind, AiProviderRow, AiConversationRow, AiMessageRow, TranslationHistoryRow, TranslationProviderRow } from './ai-repository';
 export type { VaultEntryRow, VaultHeaderRow } from './vault-repository';
 export type { FilterListRepository, ShieldRepository, PermissionStore, BookmarkRepository, DownloadRepository, HistoryRepository, SearchEngineRepository, SessionRepository, SettingsRepository };

@@ -363,3 +363,12 @@ Creates `filter_lists`, `shield_settings`, `blocked_requests`, `permissions`. De
 - `bookmarks.workspace_id` (existing column, now used): NULL = visible in every workspace, an id = that workspace only. Folders are always global. New bookmarks default to "this workspace"; existing rows stayed global.
 - New `browser_settings` keys: `workspace.active`, `vault.autolock_minutes` (default 5), `vault.never_save` (JSON list of origins), `vault.last_backup_at`.
 - Deleting a workspace runs in one transaction: scoped bookmarks and saved tabs move or are deleted, history rows are re-homed to the fallback workspace, and the default flag moves if needed.
+
+## 10. Implementation status (Phase 4, migration 0004_ai_translate)
+
+- `ai_providers` (`kind` openai|anthropic|gemini unique, `api_key_enc` blob, `selected_model`, `last_test_*`): holds only metadata and the encrypted key. The key is never stored as plaintext (a test scans the serialized database).
+- `ai_conversations` (`id`, `workspace_id`, `title`, `provider_kind`, `model`, timestamps) and `ai_messages` (`conversation_id`, `seq`, `role`, `content`, `status`, `error_code`, `used_page_context`, `context_bytes`, `model`): not written for private windows. Page text that was sent is not stored.
+- `ai_consents` (`origin`, `provider`, unique pair): "Always for this site". Shared by AI and translation; the provider key for translation is the translation provider id (AI translation uses the AI provider kind).
+- `translation_providers` (`kind` google|libretranslate, `api_key_enc`, `endpoint_url`): replaces the sketched `translation_settings`.
+- `translation_history`: `kind` page|selection, source/target language, provider, `source_hash`, `source_chars`, optional excerpts (only when `translate.store_excerpts` is on), page URL without query. Not written for private windows.
+- New `browser_settings` keys: `ai.provider`, `ai.models` (selected model per provider), `translate.provider`, `translate.target` (default `en`), `translate.auto_detect` (true), `translate.never_languages`, `translate.never_sites`, `translate.store_excerpts` (false). They replace the sketched `translation_settings` table (2.17).

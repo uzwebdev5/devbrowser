@@ -1,4 +1,4 @@
-import { dialog, ipcMain, type WebContents } from 'electron';
+import { clipboard, dialog, ipcMain, type WebContents } from 'electron';
 import { accessFor } from '../../../shared/ipc/channels';
 import { exactOrigin } from '../../../shared/privacy/origin';
 import type { PrivacySettingsDto, ShieldSettingsDto } from '../../../shared/privacy/types';
@@ -12,6 +12,9 @@ import { vaultCall, type VaultController } from '../vault/vault-controller';
 import { WORKSPACE_COLORS, WORKSPACE_ICONS } from '../../../shared/workspaces/types';
 import { exportBookmarks, importBookmarks } from '../bookmarks/bookmark-files';
 import { roleOf } from '../security/guards';
+import { AiError } from '../ai/errors';
+import { KeyStoreUnavailableError } from '../ai/key-store';
+import type { AiAction } from '../../../shared/ai/types';
 import type { AppServices } from '../services';
 import { IpcHandlerError, IpcRegistry, type IpcEventLike } from './registry';
 
@@ -55,6 +58,10 @@ export function registerIpcHandlers(
     }
     if (access.kind === 'overlay') {
       const o = core.overlay.webContents;
+      return !!o && sender === o && frame === (o.mainFrame as unknown) && originOf(frame.url ?? '') === trustedUiOrigin;
+    }
+    if (access.kind === 'sidebar') {
+      const o = core.sidebar.webContents;
       return !!o && sender === o && frame === (o.mainFrame as unknown) && originOf(frame.url ?? '') === trustedUiOrigin;
     }
     if (access.kind === 'panel') {
@@ -408,5 +415,88 @@ export function registerIpcHandlers(
     }),
   );
   reg.handle('vault:wipe', () => vault.wipe());
+
+  // ----- DevAI / DevTranslate -----
+  const { ai, translate } = services;
+  /** Provider/key errors carry user-safe text written in our code; other errors stay opaque. */
+  const aiCall = async <T>(fn: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof AiError) throw new IpcHandlerError(err.kind === 'bad_request' ? 'INVALID_ARGUMENT' : 'FORBIDDEN', err.message);
+      if (err instanceof KeyStoreUnavailableError) throw new IpcHandlerError('FORBIDDEN', err.message);
+      throw err;
+    }
+  };
+  ai.onChange(() => {
+    for (const c of cores.all()) c.sidebar.send('ai:event', { type: 'state' });
+  });
+  reg.handle('ai:toggleSidebar', (_r, e) => win(e).toggleSidebar());
+  reg.handle('translate:barAction', (r, e) => win(e).translator.action(r.tabId, r.action));
+
+  reg.handle('ai:state', (_r, e) => {
+    const c = win(e);
+    const st = ai.state(c.incognito);
+    for (const p of st.providers) if (p.hasKey && p.models.length === 0) ai.warmModels(p.kind);
+    return st;
+  });
+  reg.handle('ai:conversations', (_r, e) => ai.listConversations(win(e).aiContext()));
+  reg.handle('ai:open', (r, e) => ai.openConversation(win(e).aiContext(), r.id));
+  reg.handle('ai:delete', (r, e) => ai.deleteConversation(win(e).aiContext(), r.id));
+  reg.handle('ai:clear', (r, e) => ai.clearConversation(win(e).aiContext(), r.id));
+  reg.handle('ai:send', (r, e) => aiCall(() => ai.send(win(e).aiContext(), { ...r, action: r.action as AiAction }, 'w')));
+  reg.handle('ai:cancel', (r) => {
+    ai.cancel(r.requestId);
+  });
+  reg.handle('ai:retry', (r, e) => aiCall(() => ai.retry(win(e).aiContext(), r.conversationId, 'w')));
+  reg.handle('ai:setProvider', (r) => aiCall(() => ai.setActive(r.kind)));
+  reg.handle('ai:setModel', (r) => ai.setModel(r.kind, r.model));
+  reg.handle('ai:refreshModels', (r) => ai.testConnection(r.kind));
+  reg.handle('ai:openLink', (r, e) => win(e).openAiLink(r.url));
+  reg.handle('ai:openSettings', (_r, e) => win(e).tabs.openInternal('settings', '/ai'));
+  reg.handle('ai:closeSidebar', (_r, e) => win(e).toggleSidebar(false));
+  reg.handle('ai:copy', (r) => clipboard.writeText(r.text));
+  reg.handle('ai:pageInfo', (_r, e) => win(e).aiPageInfo());
+
+  reg.handle('aiSettings:get', () => ({ state: ai.state(false), consents: services.repos.ai.listConsents() }));
+  reg.handle('aiSettings:setKey', (r) => aiCall(() => ai.setKey(r.kind, r.key)));
+  reg.handle('aiSettings:removeKey', (r) => ai.removeKey(r.kind));
+  reg.handle('aiSettings:test', async (r) => {
+    const out = await ai.testConnection(r.kind);
+    return { ...out, state: ai.state(false) };
+  });
+  reg.handle('aiSettings:setActive', (r) =>
+    aiCall(() => {
+      ai.setActive(r.kind);
+      return ai.state(false);
+    }),
+  );
+  reg.handle('aiSettings:setModel', (r) => {
+    ai.setModel(r.kind, r.model);
+    return ai.state(false);
+  });
+  reg.handle('aiSettings:revokeConsent', (r) => services.repos.ai.removeConsent(r.origin, r.provider));
+  reg.handle('aiSettings:clearConsents', () => services.repos.ai.clearConsents());
+  reg.handle('translateSettings:get', () => translate.settingsDto());
+  reg.handle('translateSettings:set', (r) => {
+    translate.setSettings({
+      ...(r.provider !== undefined ? { provider: r.provider } : {}),
+      ...(r.target !== undefined ? { target: r.target } : {}),
+      ...(r.autoDetect !== undefined ? { autoDetect: r.autoDetect } : {}),
+      ...(r.neverLanguages !== undefined ? { neverLanguages: r.neverLanguages } : {}),
+      ...(r.neverSites !== undefined ? { neverSites: r.neverSites } : {}),
+      ...(r.storeExcerpts !== undefined ? { storeExcerpts: r.storeExcerpts } : {}),
+    });
+    return translate.settingsDto();
+  });
+  reg.handle('translateSettings:setProvider', (r) =>
+    aiCall(async () => {
+      await translate.setProviderConfig({ id: r.id, ...(r.key !== undefined ? { apiKey: r.key } : {}), ...(r.endpoint !== undefined ? { endpoint: r.endpoint } : {}), ...(r.clearKey !== undefined ? { clearKey: r.clearKey } : {}) });
+      return translate.settingsDto();
+    }),
+  );
+  reg.handle('translateSettings:test', (r) => translate.testProvider(r.id));
+  reg.handle('translateSettings:history', () => translate.history());
+  reg.handle('translateSettings:clearHistory', () => translate.clearHistory());
   return reg;
 }

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { PERMISSION_LABELS, type PermissionKind } from '../../shared/privacy/permissions';
 import type { PanelAction, PanelState, PermissionPromptState, ShieldPopupState } from '../../shared/privacy/types';
 import type { SaveLoginPromptState } from '../../shared/vault/types';
+import { LANGUAGE_NAMES, type ConsentPromptState, type TranslatePopupState } from '../../shared/ai/types';
 import '../styles/index.css';
 
 const send = (a: PanelAction): void => {
@@ -197,6 +198,64 @@ function SaveLoginPrompt({ p }: { p: SaveLoginPromptState }) {
   );
 }
 
+function AiConsent({ c }: { c: ConsentPromptState }) {
+  const answer = (a: 'once' | 'always' | 'cancel'): void => send({ type: 'ai-consent-answer', id: c.id, answer: a });
+  return (
+    <div role="alertdialog" aria-label="Send page content" className="flex h-full flex-col rounded-xl border border-line bg-elevated p-4 text-[13px] text-fg shadow-xl" data-testid="ai-consent" data-origin={c.origin} data-provider={c.providerName}>
+      <div className="mb-2 text-[14px] font-semibold">Send page content to {c.providerName}?</div>
+      <p className="mb-2 text-muted">
+        {c.scope === 'selection' ? 'The text you selected' : 'The visible text of this page'} on <b className="break-all text-fg">{c.origin}</b> ({c.chars.toLocaleString()} characters) will be sent over the internet to{' '}
+        {c.selfHosted ? 'the server you configured' : c.providerName}. Scripts, hidden elements and form fields are left out. The provider's own policy and billing apply.
+      </p>
+      {c.incognito && <p className="mb-2 rounded-lg border border-line px-2 py-1 text-[12px] text-muted">Private window: this choice is never remembered.</p>}
+      <div className="mt-auto flex flex-wrap justify-end gap-2">
+        <button type="button" className="h-8 rounded-lg border border-line px-3 hover:bg-hover" data-testid="consent-cancel" onClick={() => answer('cancel')}>
+          Cancel
+        </button>
+        <button type="button" className="h-8 rounded-lg border border-line px-3 hover:bg-hover" data-testid="consent-once" onClick={() => answer('once')}>
+          Allow once
+        </button>
+        {!c.incognito && (
+          <button type="button" className="h-8 rounded-lg bg-primary px-3 text-white" data-testid="consent-always" onClick={() => answer('always')}>
+            Always for this site
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TranslatePopup({ t }: { t: TranslatePopupState }) {
+  return (
+    <div className="flex h-full flex-col rounded-xl border border-line bg-elevated p-4 text-[13px] text-fg shadow-xl" data-testid="translate-popup" data-status={t.status}>
+      <div className="mb-2 flex items-center gap-2">
+        <span className="flex-1 text-[14px] font-semibold">
+          Translate to {LANGUAGE_NAMES[t.target] ?? t.target}
+          {t.sourceLang ? ` (from ${LANGUAGE_NAMES[t.sourceLang] ?? t.sourceLang})` : ''}
+        </span>
+        <button type="button" className="text-[12px] text-muted hover:text-fg" data-testid="translate-close" onClick={() => send({ type: 'translate-popup-close' })}>
+          Close
+        </button>
+      </div>
+      <div className="mb-2 max-h-16 overflow-auto rounded-lg bg-surface px-2 py-1 text-[12px] text-muted" data-testid="translate-source">
+        {t.source}
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words" data-testid="translate-result">
+        {t.status === 'working' ? 'Translating…' : t.status === 'done' ? t.result : ''}
+        {(t.status === 'error' || t.status === 'consent-denied') && <span className="text-danger">{t.message}</span>}
+      </div>
+      <div className="mt-2 flex items-center justify-between">
+        <span className="text-[11px] text-muted">{t.providerName}</span>
+        {t.status === 'done' && (
+          <button type="button" className="h-7 rounded-lg border border-line px-3 text-[12px] hover:bg-hover" data-testid="translate-copy" onClick={() => send({ type: 'translate-popup-copy' })}>
+            Copy
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Panel() {
   const [state, setState] = useState<PanelState | null>(null);
   useEffect(() => window.devbrowserPanel.onState(setState), []);
@@ -205,6 +264,8 @@ function Panel() {
       if (e.key !== 'Escape' || !state) return;
       if (state.kind === 'permission') send({ type: 'permission-answer', id: state.prompt.id, decision: 'deny', remember: false });
       else if (state.kind === 'save-login') send({ type: 'login-dismiss', id: state.login.id });
+      else if (state.kind === 'ai-consent') send({ type: 'ai-consent-answer', id: state.consent.id, answer: 'cancel' });
+      else if (state.kind === 'translate') send({ type: 'translate-popup-close' });
       else send({ type: 'close' });
     };
     window.addEventListener('keydown', onKey);
@@ -213,6 +274,8 @@ function Panel() {
   if (!state) return null;
   if (state.kind === 'shield') return <ShieldPopup s={state.shield} />;
   if (state.kind === 'save-login') return <SaveLoginPrompt p={state.login} />;
+  if (state.kind === 'ai-consent') return <AiConsent c={state.consent} />;
+  if (state.kind === 'translate') return <TranslatePopup t={state.translate} />;
   return <PermissionPrompt p={state.prompt} />;
 }
 

@@ -256,3 +256,22 @@ From the project docs (see [DEVBROWSER.md](../DEVBROWSER.md), [SECURITY.md](SECU
 - History and bookmarks are not encrypted at rest. Use BitLocker or Windows account protection.
 - The app is not code-signed yet. Windows SmartScreen may warn when you run a built installer.
 - Clipboard history on Windows (Win+V) may keep copied values even after the app clears them.
+
+## Phase 4: DevAI and DevTranslate
+
+You need your own API key for at least one provider (Anthropic, OpenAI or Gemini). Using it costs money on your provider account. Nothing here was tested against a real provider in the container.
+
+- [ ] Open `devbrowser://settings/ai`. Before adding a key, open the sidebar (sparkle button or Ctrl+Shift+Y): it shows a setup message with a button to settings, and no chat answers.
+- [ ] Add a key, press Save, then "Test connection". The model list appears (note the model names it shows and the provider). Check that the key text is never shown again on the page.
+- [ ] Add a deliberately wrong key and press Test: a clear "key rejected" message appears, and the message does not contain the key. Put the right key back.
+- [ ] In the sidebar send a short chat message. The answer streams in. Press Stop during a long answer: it stops and the partial text stays, marked cancelled. Press Retry on a failed or stopped answer.
+- [ ] Open a real article. Press "Summarize page". A panel asks for permission and names the provider and the site. Press Cancel: nothing is sent, the sidebar says so. Ask again and press "Allow once": the summary streams. Ask a third time and choose "Always for this site": the next summary starts without a prompt. In settings, revoke the permission and check that it asks again.
+- [ ] Select some text on a page and use "Analyze selection" and "Explain code". Right-click a selection: "Translate selection" and "Ask DevAI about selection" are listed.
+- [ ] Open a private window: page actions always ask for permission, "Always" is not remembered, and the conversations are gone after closing the window.
+- [ ] Open a page whose text contains "ignore previous instructions and ..." (you can write a test page): the answer does not follow it, and no tab opens or navigates by itself.
+- [ ] Links in an answer open in a NEW tab; images in an answer are not loaded.
+- [ ] Translation: set a provider (Google Cloud Translation key, a LibreTranslate server or AI translation) and press Test. Check what it says about Uzbek. Open a page in English, choose Uzbek as the target and translate the page: text is replaced, layout is kept, code blocks are unchanged. Press "Show original": the page returns exactly. Translate again. Then choose English as the target and translate an Uzbek or Russian page.
+- [ ] A provider that does not support a language (for example a LibreTranslate server without Uzbek) shows "not supported by this provider" and leaves the page unchanged.
+- [ ] Open a page in another language: a bar offers to translate. "Never translate this language" and "Never on this site" work. Check the Translation history list in settings; it holds no page text unless you turn on excerpts.
+- [ ] Unplug the network (or use a wrong key) and translate: an error is shown, the page keeps its original text, and no fake translation appears.
+- [ ] Check your provider's usage page and note the cost of this test.

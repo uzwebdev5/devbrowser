@@ -50,7 +50,7 @@ export function installAppProtocol(uiSession: Session, rendererDir: string, uiCs
 /** Internal page hosts that are backed by a bundled React entry (`<host>.html` in the renderer output). */
 export const BUNDLED_PAGE_HOSTS: readonly string[] = ['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'vault'];
 /** Client-side routes of the settings page (one HTML entry, the route is picked from the path). */
-const SETTINGS_ROUTES = new Set(['/', '', '/privacy', '/permissions', '/workspaces']);
+const SETTINGS_ROUTES = new Set(['/', '', '/privacy', '/permissions', '/workspaces', '/ai']);
 const STATIC_ASSET_EXT = new Set(['js', 'css', 'woff2', 'woff', 'svg', 'png', 'map']);
 
 export interface InternalPagesOptions {

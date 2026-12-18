@@ -27,7 +27,7 @@ describe('migrations', () => {
   it('creates the full schema on a fresh database', () => {
     const db = openMemoryDatabase();
     expect(tables(db)).toEqual(
-      ['blocked_requests', 'bookmark_folders', 'bookmarks', 'browser_settings', 'downloads', 'filter_lists', 'history', 'permissions', 'schema_migrations', 'search_engines', 'shield_settings', 'tabs', 'workspace_tabs', 'workspaces', 'password_vault'].sort(),
+      ['blocked_requests', 'bookmark_folders', 'bookmarks', 'browser_settings', 'downloads', 'filter_lists', 'history', 'permissions', 'schema_migrations', 'search_engines', 'shield_settings', 'tabs', 'workspace_tabs', 'workspaces', 'password_vault', 'ai_providers', 'ai_conversations', 'ai_messages', 'ai_consents', 'translation_providers', 'translation_history'].sort(),
     );
     expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);

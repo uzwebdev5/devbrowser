@@ -3,13 +3,14 @@ import { createRoot } from 'react-dom/client';
 import { PERMISSION_LABELS, type PermissionKind } from '../../../shared/privacy/permissions';
 import type { ClearDataRequest, FilterListDto, PermissionEntryDto, PrivacySettingsDto, ShieldSettingsDto } from '../../../shared/privacy/types';
 import { Workspaces } from './workspaces';
+import { AiSettings, Translation } from './ai';
 import { Btn, ErrorNote, cleanError, inputClass, useLoader } from '../common/ui';
 
-type Route = '/privacy' | '/permissions' | '/workspaces';
+type Route = '/privacy' | '/permissions' | '/workspaces' | '/ai';
 
 function routeFromPath(path: string): Route {
   const p = path.replace(/\/+$/, '');
-  return p === '/permissions' ? '/permissions' : p === '/workspaces' ? '/workspaces' : '/privacy';
+  return p === '/permissions' ? '/permissions' : p === '/workspaces' ? '/workspaces' : p === '/ai' ? '/ai' : '/privacy';
 }
 
 function Switch({ on, onChange, label, testId }: { on: boolean; onChange: (v: boolean) => void; label: string; testId?: string }) {
@@ -423,6 +424,7 @@ function Settings() {
           Settings
         </h1>
         {item('/workspaces', 'Workspaces', 'nav-workspaces')}
+        {item('/ai', 'AI and translation', 'nav-ai')}
         {item('/privacy', 'Privacy and security', 'nav-privacy')}
         {item('/permissions', 'Site permissions', 'nav-permissions')}
       </nav>
@@ -434,6 +436,16 @@ function Settings() {
                 Workspaces
               </h2>
               <Workspaces />
+            </>
+          ) : route === '/ai' ? (
+            <>
+              <h2 className="mb-4 text-xl font-semibold" data-testid="route-title">
+                AI and translation
+              </h2>
+              <h3 className="mb-2 text-[15px] font-semibold">DevAI providers</h3>
+              <AiSettings />
+              <h3 className="mb-2 mt-6 text-[15px] font-semibold">DevTranslate</h3>
+              <Translation />
             </>
           ) : route === '/privacy' ? (
             <>

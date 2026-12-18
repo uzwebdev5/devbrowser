@@ -47,6 +47,12 @@ export interface TabHost {
   pageInteraction(): void;
   /** A tab's page is gone or committed a new document: pending permission prompts of `wcId` are denied. */
   pageGone(wcId: number, destroyed: boolean): void;
+  /** DevTranslate / DevAI hooks (optional): a new main-frame document started, a page finished loading, a tab was closed. */
+  pageNavigating?(tabId: string): void;
+  pageLoaded?(tabId: string): void;
+  tabDestroyed?(tabId: string): void;
+  /** Right-click inside page content with a text selection (returns nothing; the host may show a native menu). */
+  pageSelectionMenu?(tabId: string, selectionText: string): void;
 }
 
 interface Runtime {
@@ -287,6 +293,7 @@ export class TabManager {
       this.attachedId = null;
     }
     const wc = rt.view.webContents;
+    this.host.tabDestroyed?.(id);
     if (!wc.isDestroyed()) {
       this.host.pageGone(wc.id, true);
       wc.removeAllListeners();
@@ -573,7 +580,12 @@ export class TabManager {
         this.state.update(id, { faviconUrl: null, popupsBlocked: 0 });
         // A new document replaces the one a permission prompt was about.
         this.host.pageGone(wc.id, false);
+        this.host.pageNavigating?.(id);
       }
+    });
+    wc.on('did-finish-load', () => this.host.pageLoaded?.(id));
+    wc.on('context-menu', (_e, params) => {
+      if (params.selectionText.trim()) this.host.pageSelectionMenu?.(id, params.selectionText);
     });
     // History: one visit per committed main-frame navigation. The guard against incognito partitions lives in
     // HistoryService; here we only skip failed loads (HTTP status 0) and same-URL fragment changes.

@@ -15,6 +15,8 @@ import { CoreRegistry } from './windows/core-registry';
 import { WorkspaceSessions } from './workspaces/workspace-sessions';
 import { VaultController } from './vault/vault-controller';
 import { ClipboardGuard } from './vault/clipboard-guard';
+import { EphemeralTestProtector } from './ai/test-protector';
+import type { FetchLike } from './ai/provider';
 import { SafeStorageProtector } from './vault/safe-storage-protector';
 import { installTestHooks } from './test-hooks';
 import { createServices } from './services';
@@ -72,7 +74,10 @@ async function main(): Promise<void> {
   };
   const vaultProtector = new SafeStorageProtector(safeStorage);
   await vaultProtector.init();
+  const aiTest = aiTestEndpoints();
   const services = createServices({
+    aiFetch: ((url, init) => net.fetch(url, init as never)) as FetchLike,
+    ...(aiTest ? { aiTestEndpoints: aiTest, ...(vaultProtector.available() ? {} : { aiProtector: new EphemeralTestProtector() }) } : {}),
     privacy: { fetch: listFetch(), prompter: promptRouter },
     vaultProtector,
     db: opened.db,
@@ -162,16 +167,19 @@ async function main(): Promise<void> {
 
   const overlayUrl = isDev && devServerUrl ? new URL('/overlay.html', devServerUrl).href : `${APP_ORIGIN}/overlay.html`;
   const panelUrl = isDev && devServerUrl ? new URL('/panel.html', devServerUrl).href : `${APP_ORIGIN}/panel.html`;
+  const sidebarUrl = isDev && devServerUrl ? new URL('/sidebar.html', devServerUrl).href : `${APP_ORIGIN}/sidebar.html`;
   const baseOptions = {
     preloadPath: join(__dirname, '../preload/index.js'),
     overlayPreloadPath: join(__dirname, '../preload/overlay.js'),
     panelPreloadPath: join(__dirname, '../preload/panel.js'),
+    sidebarPreloadPath: join(__dirname, '../preload/sidebar.js'),
     pagesPreloadPath: join(__dirname, '../preload/pages.js'),
     uiSession,
     settings: services.settingsStore,
     uiUrl,
     overlayUrl,
     panelUrl,
+    sidebarUrl,
   };
 
   /**
@@ -298,6 +306,22 @@ function listFetch(): ListFetch {
     };
   }
   return (url, init) => net.fetch(url, { headers: init.headers, signal: init.signal, redirect: 'follow' }) as never;
+}
+
+/**
+ * TEST ONLY. In an UNPACKAGED run with DEVBROWSER_TEST=1, `DEVBROWSER_TEST_AI` (JSON) may map provider names to base
+ * URLs of local mock servers: { anthropic, openai, gemini, google, libretranslate }. Gated exactly like
+ * DEVBROWSER_TEST_LISTS; a packaged app ignores it, so shipped builds only ever talk to the fixed https endpoints.
+ */
+function aiTestEndpoints(): { baseUrls: Partial<Record<'anthropic' | 'openai' | 'gemini', string>>; google?: string; libretranslate?: string } | undefined {
+  const raw = !app.isPackaged && process.env['DEVBROWSER_TEST'] === '1' ? process.env['DEVBROWSER_TEST_AI'] : undefined;
+  if (!raw) return undefined;
+  const m = JSON.parse(raw) as Record<string, string | undefined>;
+  return {
+    baseUrls: { ...(m['anthropic'] ? { anthropic: m['anthropic'] } : {}), ...(m['openai'] ? { openai: m['openai'] } : {}), ...(m['gemini'] ? { gemini: m['gemini'] } : {}) },
+    ...(m['google'] ? { google: m['google'] } : {}),
+    ...(m['libretranslate'] ? { libretranslate: m['libretranslate'] } : {}),
+  };
 }
 
 main().catch((err: unknown) => {

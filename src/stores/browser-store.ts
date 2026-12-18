@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { FindResult, TabDto } from '../../shared/browser/types';
 import type { DownloadsSummary } from '../../shared/downloads/types';
 import type { BrowserSettings } from '../../shared/ipc/contract';
+import type { TranslateBarState } from '../../shared/ai/types';
 import type { WorkspacesState } from '../../shared/workspaces/types';
 
 /**
@@ -16,6 +17,8 @@ interface BrowserState {
   settings: BrowserSettings | null;
   downloads: DownloadsSummary;
   workspaces: WorkspacesState;
+  translateBar: TranslateBarState;
+  sidebarOpen: boolean;
   findOpen: boolean;
   findResult: FindResult | null;
   /** Incremented to ask the address bar to take focus. */
@@ -29,6 +32,8 @@ interface BrowserState {
   setSettings(s: BrowserSettings): void;
   setDownloads(d: DownloadsSummary): void;
   setWorkspaces(w: WorkspacesState): void;
+  setTranslateBar(b: TranslateBarState): void;
+  setSidebarOpen(v: boolean): void;
   setFindResult(r: FindResult | null): void;
   openFind(): void;
   closeFind(): void;
@@ -44,6 +49,8 @@ export const useBrowserStore = create<BrowserState>((set) => ({
   settings: null,
   downloads: { active: 0, progress: null, completedUnseen: 0 },
   workspaces: { workspaces: [], activeId: '' },
+  translateBar: { kind: 'none' },
+  sidebarOpen: false,
   findOpen: false,
   findResult: null,
   addressFocusToken: 0,
@@ -63,6 +70,8 @@ export const useBrowserStore = create<BrowserState>((set) => ({
   setSettings: (settings) => set({ settings }),
   setDownloads: (downloads) => set({ downloads }),
   setWorkspaces: (workspaces) => set({ workspaces }),
+  setTranslateBar: (translateBar) => set({ translateBar }),
+  setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setFindResult: (findResult) => set({ findResult }),
   openFind: () => set((s) => ({ findOpen: true, findFocusToken: s.findFocusToken + 1 })),
   closeFind: () => set({ findOpen: false, findResult: null }),

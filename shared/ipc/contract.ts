@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { PERMISSION_KINDS } from '../privacy/permissions';
 import { MAX_URL_LENGTH } from '../address-bar/url-policy';
 import type { InvokeChannel } from './channels';
+import { AI_ACTIONS, AI_KINDS, TRANSLATE_LANGUAGES } from '../ai/types';
 import { WORKSPACE_COLORS, WORKSPACE_ICONS, WORKSPACE_NAME_MAX } from '../workspaces/types';
 
 const TabId = z.string().min(1).max(64);
@@ -110,6 +111,9 @@ export const invokeSchemas = {
     z.object({ type: z.literal('login-save'), id: z.string().min(1).max(32), masterPassword: z.string().max(1024).optional() }).strict(),
     z.object({ type: z.literal('login-never'), id: z.string().min(1).max(32) }).strict(),
     z.object({ type: z.literal('login-dismiss'), id: z.string().min(1).max(32) }).strict(),
+    z.object({ type: z.literal('ai-consent-answer'), id: z.string().min(1).max(64), answer: z.enum(['once', 'always', 'cancel']) }).strict(),
+    z.object({ type: z.literal('translate-popup-close') }).strict(),
+    z.object({ type: z.literal('translate-popup-copy') }).strict(),
     z.object({ type: z.literal('close') }).strict(),
   ]),
 
@@ -169,6 +173,59 @@ export const invokeSchemas = {
     .object({ id: Id, confirmed: z.literal(true), mode: z.enum(['move', 'delete']), targetId: Id.optional() })
     .strict()
     .refine((v) => v.mode === 'delete' || !!v.targetId, { message: 'Choose where to move the data' }),
+
+  'ai:toggleSidebar': Empty,
+  'translate:barAction': z.object({ tabId: TabId, action: z.enum(['translate', 'toggle-original', 'dismiss', 'never-language', 'never-site', 'settings', 'retry']) }).strict(),
+
+  'ai:state': Empty,
+  'ai:conversations': Empty,
+  'ai:open': z.object({ id: Id }).strict(),
+  'ai:delete': z.object({ id: Id }).strict(),
+  'ai:clear': z.object({ id: Id }).strict(),
+  'ai:send': z
+    .object({
+      conversationId: Id.optional(),
+      action: z.enum(AI_ACTIONS as unknown as [string, ...string[]]),
+      text: z.string().max(20_000).optional(),
+      includePage: z.boolean().optional(),
+    })
+    .strict(),
+  'ai:cancel': z.object({ requestId: z.string().min(1).max(200) }).strict(),
+  'ai:retry': z.object({ conversationId: Id }).strict(),
+  'ai:setProvider': z.object({ kind: z.enum(AI_KINDS) }).strict(),
+  'ai:setModel': z.object({ kind: z.enum(AI_KINDS), model: z.string().min(1).max(200) }).strict(),
+  'ai:refreshModels': z.object({ kind: z.enum(AI_KINDS) }).strict(),
+  'ai:openLink': z.object({ url: z.string().min(1).max(MAX_URL_LENGTH) }).strict(),
+  'ai:openSettings': Empty,
+  'ai:closeSidebar': Empty,
+  'ai:pageInfo': Empty,
+  'ai:copy': z.object({ text: z.string().min(1).max(200_000) }).strict(),
+
+  'aiSettings:get': Empty,
+  'aiSettings:setKey': z.object({ kind: z.enum(AI_KINDS), key: z.string().min(1).max(1024) }).strict(),
+  'aiSettings:removeKey': z.object({ kind: z.enum(AI_KINDS) }).strict(),
+  'aiSettings:test': z.object({ kind: z.enum(AI_KINDS) }).strict(),
+  'aiSettings:setActive': z.object({ kind: z.enum(AI_KINDS).nullable() }).strict(),
+  'aiSettings:setModel': z.object({ kind: z.enum(AI_KINDS), model: z.string().min(1).max(200) }).strict(),
+  'aiSettings:revokeConsent': z.object({ origin: z.string().min(1).max(300), provider: z.string().min(1).max(64) }).strict(),
+  'aiSettings:clearConsents': Empty,
+  'translateSettings:get': Empty,
+  'translateSettings:set': z
+    .object({
+      provider: z.enum(['google', 'libretranslate', 'ai']).nullable().optional(),
+      target: z.enum(TRANSLATE_LANGUAGES).optional(),
+      autoDetect: z.boolean().optional(),
+      neverLanguages: z.array(z.string().min(1).max(16)).max(100).optional(),
+      neverSites: z.array(z.string().min(1).max(253)).max(1000).optional(),
+      storeExcerpts: z.boolean().optional(),
+    })
+    .strict(),
+  'translateSettings:setProvider': z
+    .object({ id: z.enum(['google', 'libretranslate']), key: z.string().max(1024).optional(), endpoint: z.string().max(2048).optional(), clearKey: z.boolean().optional() })
+    .strict(),
+  'translateSettings:test': z.object({ id: z.enum(['google', 'libretranslate', 'ai']) }).strict(),
+  'translateSettings:history': Empty,
+  'translateSettings:clearHistory': Empty,
 
   'vault:status': Empty,
   'vault:setup': z.object({ masterPassword: Secret }).strict(),

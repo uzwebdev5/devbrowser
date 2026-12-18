@@ -73,6 +73,13 @@ describe('layout', () => {
     expect(l.content).toEqual({ x: 0, y: 0, width: 1000, height: 700 });
     expect(l.chromeVisible).toBe(false);
   });
+  it('docks the DevAI sidebar on the right and shrinks the page view', () => {
+    const l = computeLayout({ width: 1000, height: 700, topInset: 80, htmlFullscreen: false, rightInset: 380 });
+    expect(l.content).toEqual({ x: 0, y: 80, width: 620, height: 620 });
+    expect(l.sidebar).toEqual({ x: 620, y: 80, width: 380, height: 620 });
+    expect(computeLayout({ width: 1000, height: 700, topInset: 80, htmlFullscreen: true, rightInset: 380 }).sidebar.width).toBe(0);
+    expect(computeLayout({ width: 400, height: 700, topInset: 80, htmlFullscreen: false, rightInset: 380 }).content.width).toBe(200);
+  });
   it('never produces negative sizes', () => {
     const l = computeLayout({ width: 100, height: 50, topInset: 400, htmlFullscreen: false });
     expect(l.content.height).toBe(0);

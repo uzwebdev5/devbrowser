@@ -113,6 +113,24 @@ if (isInternalPage) {
       exportCsv: (masterPassword) => call('vault:exportCsv', { masterPassword }),
       wipe: () => call('vault:wipe', { confirm: 'DELETE' }),
     },
+    ai: {
+      get: () => call('aiSettings:get'),
+      setKey: (kind, key) => call('aiSettings:setKey', { kind, key }),
+      removeKey: (kind) => call('aiSettings:removeKey', { kind }),
+      test: (kind) => call('aiSettings:test', { kind }),
+      setActive: (kind) => call('aiSettings:setActive', { kind }),
+      setModel: (kind, model) => call('aiSettings:setModel', { kind, model }),
+      revokeConsent: (origin, provider) => call('aiSettings:revokeConsent', { origin, provider }),
+      clearConsents: () => call('aiSettings:clearConsents'),
+    },
+    translate: {
+      get: () => call('translateSettings:get'),
+      set: (patch) => call('translateSettings:set', patch),
+      setProvider: (c) => call('translateSettings:setProvider', c),
+      test: (id) => call('translateSettings:test', { id }),
+      history: () => call('translateSettings:history'),
+      clearHistory: () => call('translateSettings:clearHistory'),
+    },
     on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void {
       return subscribe(pageEventChannelSet, event, callback);
     },

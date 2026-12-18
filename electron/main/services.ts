@@ -13,6 +13,13 @@ import { SessionService, SessionWriter } from './session/session-service';
 import { SettingsService } from './settings/settings-service';
 import { WorkspaceService } from './workspaces/workspace-service';
 import { VaultService, type KeyProtector } from './vault/vault-service';
+import { AiService } from './ai/ai-service';
+import { ConsentService } from './ai/consent';
+import { createProviderFactory } from './ai/factory';
+import { SecretBox } from './ai/key-store';
+import type { FetchLike } from './ai/provider';
+import { TranslateService, type TranslateTestEndpoints } from './translate/translate-service';
+import type { AiProviderKind } from '../../shared/ai/types';
 import { DEFAULT_WORKSPACE_ID } from '../../shared/data/types';
 import { createPrivacyServices, type PrivacyOptions, type PrivacyServices } from './privacy/privacy-services';
 
@@ -32,6 +39,9 @@ export interface AppServices {
   privacy: PrivacyServices;
   workspaces: WorkspaceService;
   vault: VaultService;
+  ai: AiService;
+  consent: ConsentService;
+  translate: TranslateService;
 }
 
 export interface ServiceOptions {
@@ -46,6 +56,12 @@ export interface ServiceOptions {
   vaultProtector: KeyProtector;
   /** Test hook: lower scrypt cost. Production never sets it (D5 parameters apply). */
   vaultKdf?: { N: number; r: number; p: number };
+  /** Protector for API keys (defaults to `vaultProtector`); tests may substitute an in-memory one (see index.ts gating). */
+  aiProtector?: KeyProtector;
+  /** Network for AI / translation providers (Electron `net.fetch` in the app). */
+  aiFetch?: FetchLike;
+  /** TEST ONLY: base URLs of local mock servers (gated in index.ts like DEVBROWSER_TEST_LISTS). */
+  aiTestEndpoints?: { baseUrls?: Partial<Record<AiProviderKind, string>> } & TranslateTestEndpoints;
   log?: (msg: string) => void;
 }
 
@@ -81,5 +97,23 @@ export function createServices(o: ServiceOptions): AppServices {
     autoLockMs: () => settings.get('vault.autolock_minutes') * 60_000,
     ...(o.vaultKdf ? { kdf: o.vaultKdf, minN: o.vaultKdf.N } : {}),
   });
-  return { workspaces, vault, db: o.db, repos, settings, settingsStore, engines, history, bookmarks, session, sessionWriter, downloads, suggest, newtab, privacy };
+  const box = new SecretBox(o.aiProtector ?? o.vaultProtector);
+  const consent = new ConsentService(repos.ai);
+  const ai = new AiService({
+    repo: repos.ai,
+    settings,
+    box,
+    consent,
+    makeProvider: createProviderFactory({ ...(o.aiFetch ? { fetch: o.aiFetch } : {}), ...(o.aiTestEndpoints?.baseUrls ? { baseUrls: o.aiTestEndpoints.baseUrls } : {}) }),
+    ...(o.log ? { log: o.log } : {}),
+  });
+  const translate = new TranslateService({
+    repo: repos.ai,
+    settings,
+    box,
+    ai,
+    ...(o.aiFetch ? { fetch: o.aiFetch } : {}),
+    ...(o.aiTestEndpoints ? { testEndpoints: { ...(o.aiTestEndpoints.google ? { google: o.aiTestEndpoints.google } : {}), ...(o.aiTestEndpoints.libretranslate ? { libretranslate: o.aiTestEndpoints.libretranslate } : {}) } } : {}),
+  });
+  return { ai, consent, translate, workspaces, vault, db: o.db, repos, settings, settingsStore, engines, history, bookmarks, session, sessionWriter, downloads, suggest, newtab, privacy };
 }

@@ -12,11 +12,15 @@ export interface LayoutInput {
   topInset: number;
   /** HTML5 fullscreen: page fills the window, chrome UI hidden. */
   htmlFullscreen: boolean;
+  /** Width of the docked DevAI sidebar on the right (0 = closed). */
+  rightInset?: number;
 }
 
 export interface LayoutResult {
   chrome: Rect;
   content: Rect;
+  /** Docked sidebar (width 0 when closed or in HTML fullscreen). */
+  sidebar: Rect;
   chromeVisible: boolean;
 }
 
@@ -26,8 +30,14 @@ export function computeLayout(input: LayoutInput): LayoutResult {
   const height = Math.max(0, Math.floor(input.height));
   const chrome: Rect = { x: 0, y: 0, width, height };
   if (input.htmlFullscreen) {
-    return { chrome, content: { x: 0, y: 0, width, height }, chromeVisible: false };
+    return { chrome, content: { x: 0, y: 0, width, height }, sidebar: { x: width, y: 0, width: 0, height }, chromeVisible: false };
   }
   const top = Math.min(Math.max(0, Math.floor(input.topInset)), height);
-  return { chrome, content: { x: 0, y: top, width, height: height - top }, chromeVisible: true };
+  const side = Math.min(Math.max(0, Math.floor(input.rightInset ?? 0)), Math.max(0, width - 200));
+  return {
+    chrome,
+    content: { x: 0, y: top, width: width - side, height: height - top },
+    sidebar: { x: width - side, y: top, width: side, height: height - top },
+    chromeVisible: true,
+  };
 }

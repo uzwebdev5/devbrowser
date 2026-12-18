@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Download, EllipsisVertical, KeyRound, RotateCw, ShieldAlert, ShieldCheck, Star, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, EllipsisVertical, KeyRound, RotateCw, Sparkles, ShieldAlert, ShieldCheck, Star, X } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { zoomPercent } from '../../shared/browser/zoom';
 import { selectActiveTab, useBrowserStore } from '../stores/browser-store';
@@ -9,6 +9,7 @@ export function Toolbar() {
   const tab = useBrowserStore(selectActiveTab);
   const api = window.devbrowser;
   const downloads = useBrowserStore((st) => st.downloads);
+  const sidebarOpen = useBrowserStore((st) => st.sidebarOpen);
   const canBookmark = !!tab && /^https?:\/\//i.test(tab.url);
   const run = (p: Promise<unknown>): void => {
     p.catch((e: unknown) => console.error(e instanceof Error ? e.message : e));
@@ -77,6 +78,9 @@ export function Toolbar() {
             {tab.blocked > 999 ? '999+' : tab.blocked}
           </span>
         )}
+      </IconButton>
+      <IconButton label="DevAI sidebar (Ctrl+Shift+Y)" onClick={() => run(api.ai.toggleSidebar())} data-testid="ai-button" data-open={sidebarOpen ? 'true' : 'false'} className={sidebarOpen ? 'bg-hover' : ''}>
+        <Sparkles size={16} className={sidebarOpen ? 'text-primary' : ''} />
       </IconButton>
       <IconButton
         label="DevVault: saved logins for this page"

@@ -224,6 +224,13 @@ export function Workspaces() {
                   <Trash2 size={13} />
                 </Btn>
               </div>
+              <label className="mt-2 ml-8 flex items-start gap-2 text-[13px]" data-testid="ws-isolated-row">
+                <input type="checkbox" checked={w.isolated} onChange={(e) => toggleIsolated(w, e.target.checked)} data-testid="ws-isolated-toggle" />
+                <span>
+                  Isolated session
+                  <span className="block text-[12px] text-muted">Own cookies and logins, never shared with other workspaces.</span>
+                </span>
+              </label>
               {editing === w.id && (
                 <>
                   <WorkspaceForm
@@ -235,15 +242,7 @@ export function Workspaces() {
                     onCancel={() => setEditing(null)}
                     onSubmit={(d) => api.update({ id: w.id, name: d.name, icon: d.icon, color: d.color, searchEngineId: d.searchEngineId }).then(() => done('Saved.'), fail)}
                   />
-                  <label className="mt-3 flex items-start gap-2 text-[13px]">
-                    <input type="checkbox" checked={w.isolated} onChange={(e) => toggleIsolated(w, e.target.checked)} data-testid="ws-isolated-toggle" />
-                    <span>
-                      Isolated session
-                      <span className="block text-[12px] text-muted">
-                        Uses its own partition, so cookies and logins are never shared with other workspaces. Changing this reloads this workspace's open tabs in the other session; existing cookies are not copied over.
-                      </span>
-                    </span>
-                  </label>
+
                 </>
               )}
             </li>

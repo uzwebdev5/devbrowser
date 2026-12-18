@@ -4,7 +4,7 @@ DevBrowser is a privacy-focused, AI-assisted desktop browser built on Electron, 
 
 ## Status
 
-Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Phase 2 (privacy) is done: DevShield request blocking, incognito windows, a permission manager and a privacy settings page. Phase 3 is implemented and awaits Windows verification: workspaces and DevVault, the built-in password manager.
+Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Phase 2 (privacy) is done: DevShield request blocking, incognito windows, a permission manager and a privacy settings page. Phase 3 (workspaces and DevVault) is verified on Windows 10. Phase 4 is implemented and awaits verification with real API keys: DevAI (an AI sidebar) and DevTranslate.
 
 ## Features
 
@@ -13,6 +13,8 @@ Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database 
 - Site permissions (camera, microphone, location, notifications, pop-ups, clipboard) with prompts and a page to review them.
 - Workspaces: named groups of tabs with an icon and colour (Ctrl+Shift+1..9 to switch, switcher in the tab strip, manage at `devbrowser://settings/workspaces`). Each keeps its own tabs, can scope bookmarks and a search engine, and can be isolated with its own cookies and storage.
 - DevVault (`devbrowser://vault`, key button in the toolbar): local password manager protected by a master password and a recovery key, with a generator, auto-lock, save-login prompt, fill on the exact site only, CSV import and encrypted export. The master password cannot be reset; keep the recovery key safe.
+- DevAI sidebar (Ctrl+Shift+Y or the sparkle button): chat with Anthropic (Claude), OpenAI or Gemini using YOUR API key, plus page actions (summarize, ask about the page, analyze or explain a selection, extract JSON). Page text is sent only after you allow it for that site. See "DevAI and DevTranslate" below.
+- DevTranslate: translate a whole page or a selection into Uzbek, English, Russian, Turkish, German, French, Spanish or Chinese with Google Cloud Translation, your own LibreTranslate server, or your AI provider. "Show original" restores the page.
 - Settings at `devbrowser://settings/privacy`: filter lists, Do Not Track / Global Privacy Control headers, clear browsing data, ask where to save downloads. Later phases are listed in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Prerequisites

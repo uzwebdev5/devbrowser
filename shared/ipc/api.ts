@@ -8,6 +8,23 @@ import type { PermissionKind } from '../privacy/permissions';
 import type { SpeedDialEntry } from '../schemas/settings';
 import type { BrowserSettings } from './contract';
 import type { WorkspaceDto, WorkspaceOptions, WorkspacesState } from '../workspaces/types';
+import type {
+  AiAction,
+  AiEvent,
+  AiProviderKind,
+  AiStateDto,
+  ConversationDetailDto,
+  ConversationDto,
+  AiErrorDto,
+  ModelInfoDto,
+  SendResult,
+  TranslateBarAction,
+  TranslateBarState,
+  TranslateProviderId,
+  TranslateSettingsDto,
+  TranslationHistoryDto,
+  TranslateLanguage,
+} from '../ai/types';
 import type { GeneratorOptions, VaultEntryDetailDto, VaultEntrySummaryDto, VaultImportPreviewDto, VaultStatusDto } from '../vault/types';
 
 /** Payload type for each main -> chrome UI event channel. */
@@ -19,12 +36,18 @@ export interface EventPayloads {
   'settings:changed': BrowserSettings;
   'downloads:summary': DownloadsSummary;
   'workspaces:state': WorkspacesState;
+  'translate:bar': TranslateBarState;
+  'ai:sidebarOpen': boolean;
 }
 
 export interface SuggestState {
   items: Suggestion[];
   /** -1 = none selected (Enter submits the typed text). */
   selected: number;
+}
+
+export interface SidebarEventPayloads {
+  'ai:event': AiEvent;
 }
 
 export interface OverlayEventPayloads {
@@ -103,6 +126,13 @@ export interface DevBrowserApi {
     /** Native menu with every workspace (anchor = bottom-left of the switcher button). */
     openMenu(x: number, y: number): Promise<void>;
   };
+  ai: {
+    /** Opens or closes the DevAI sidebar of this window. */
+    toggleSidebar(): Promise<void>;
+  };
+  translate: {
+    barAction(tabId: string, action: TranslateBarAction): Promise<void>;
+  };
   vault: {
     /** Key button: native menu with the logins for the active page (anchor = button's bottom-right corner). */
     openMenu(x: number, y: number): Promise<void>;
@@ -126,6 +156,41 @@ export interface DevBrowserApi {
     togglePopup(x: number, y: number): Promise<void>;
   };
   on<E extends keyof EventPayloads>(event: E, callback: (payload: EventPayloads[E]) => void): () => void;
+}
+
+export interface AiPageInfo {
+  readable: boolean;
+  host: string | null;
+  selectionChars: number;
+}
+
+/** `window.devbrowserAi`: the DevAI sidebar view (our own UI; no web content ever loads there). */
+export interface SidebarApi {
+  state(): Promise<AiStateDto>;
+  conversations(): Promise<ConversationDto[]>;
+  open(id: string): Promise<ConversationDetailDto | null>;
+  delete(id: string): Promise<void>;
+  clear(id: string): Promise<void>;
+  send(req: { conversationId?: string; action: AiAction; text?: string; includePage?: boolean }): Promise<SendResult>;
+  cancel(requestId: string): Promise<void>;
+  retry(conversationId: string): Promise<SendResult>;
+  setProvider(kind: AiProviderKind): Promise<void>;
+  setModel(kind: AiProviderKind, model: string): Promise<void>;
+  refreshModels(kind: AiProviderKind): Promise<{ ok: boolean; error: AiErrorDto | null; models: ModelInfoDto[] }>;
+  /** Opens an http(s) link from a response in a NEW tab through the normal navigation guard. */
+  openLink(url: string): Promise<void>;
+  openSettings(): Promise<void>;
+  close(): Promise<void>;
+  pageInfo(): Promise<AiPageInfo>;
+  /** Copies text to the clipboard from main (the sidebar has no clipboard permission). */
+  copy(text: string): Promise<void>;
+  on<E extends keyof SidebarEventPayloads>(event: E, callback: (payload: SidebarEventPayloads[E]) => void): () => void;
+}
+
+export interface AiConsentEntry {
+  origin: string;
+  provider: string;
+  createdAt: number;
 }
 
 /** `window.devbrowserOverlay`: the suggestion popup view. */
@@ -253,6 +318,24 @@ export interface PageApi {
     exportEncrypted(masterPassword: string, passphrase: string): Promise<{ done: boolean; path?: string }>;
     exportCsv(masterPassword: string): Promise<{ done: boolean; path?: string }>;
     wipe(): Promise<void>;
+  };
+  ai: {
+    get(): Promise<{ state: AiStateDto; consents: AiConsentEntry[] }>;
+    setKey(kind: AiProviderKind, key: string): Promise<AiStateDto>;
+    removeKey(kind: AiProviderKind): Promise<AiStateDto>;
+    test(kind: AiProviderKind): Promise<{ ok: boolean; error: AiErrorDto | null; models: ModelInfoDto[]; state: AiStateDto }>;
+    setActive(kind: AiProviderKind | null): Promise<AiStateDto>;
+    setModel(kind: AiProviderKind, model: string): Promise<AiStateDto>;
+    revokeConsent(origin: string, provider: string): Promise<void>;
+    clearConsents(): Promise<void>;
+  };
+  translate: {
+    get(): Promise<TranslateSettingsDto>;
+    set(patch: { provider?: TranslateProviderId | null; target?: TranslateLanguage; autoDetect?: boolean; neverLanguages?: string[]; neverSites?: string[]; storeExcerpts?: boolean }): Promise<TranslateSettingsDto>;
+    setProvider(c: { id: 'google' | 'libretranslate'; key?: string; endpoint?: string; clearKey?: boolean }): Promise<TranslateSettingsDto>;
+    test(id: TranslateProviderId): Promise<{ ok: boolean; error: string | null; settings: TranslateSettingsDto }>;
+    history(): Promise<TranslationHistoryDto[]>;
+    clearHistory(): Promise<void>;
   };
   on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void;
 }

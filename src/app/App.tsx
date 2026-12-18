@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { FindBar } from '../components/FindBar';
 import { TabStrip } from '../components/TabStrip';
 import { Toolbar } from '../components/Toolbar';
+import { TranslateBar } from '../components/TranslateBar';
 import { selectActiveTab, useBrowserStore } from '../stores/browser-store';
 
 /** Space reserved on the right of the tab strip for the native window controls overlay. */
@@ -31,6 +32,8 @@ export function App() {
       api.on('settings:changed', (s) => store.setSettings(s)),
       api.on('downloads:summary', (d) => store.setDownloads(d)),
       api.on('workspaces:state', (w) => store.setWorkspaces(w)),
+      api.on('translate:bar', (b) => store.setTranslateBar(b)),
+      api.on('ai:sidebarOpen', (o) => store.setSidebarOpen(o)),
       api.on('ui:command', (c) => {
         if (c === 'focus-address') useBrowserStore.getState().requestAddressFocus();
         else useBrowserStore.getState().openFind();
@@ -63,6 +66,7 @@ export function App() {
       </div>
       <Toolbar />
       {findOpen && <FindBar />}
+      <TranslateBar />
       {loading && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">
           <div className="load-bar h-full w-1/3 bg-gradient-to-r from-primary to-secondary" />

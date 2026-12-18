@@ -1,4 +1,4 @@
-import { Copy, Eye, EyeOff, KeyRound, Lock, Plus, RefreshCw, Trash2, Wand2 } from 'lucide-react';
+import { Copy, Eye, EyeOff, KeyRound, Lock, Plus, RefreshCw, ShieldCheck, Trash2, Wand2 } from 'lucide-react';
 import { StrictMode, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MASTER_PASSWORD_MIN_LENGTH, estimateStrength, masterPasswordProblem } from '../../../shared/vault/strength';
@@ -53,6 +53,27 @@ function ProtectionNote({ s }: { s: VaultStatusDto }) {
         ? 'The vault key is protected by your master password AND by this computer\'s operating system key store (Windows DPAPI). The vault cannot be unlocked with the password on a different computer or Windows account: use the recovery key there.'
         : 'This computer offers no operating system key store, so the vault key is protected by your master password alone (scrypt). Use a strong master password.'}
     </p>
+  );
+}
+
+/** Small status badge on the unlocked view; links to the Settings tab, where the details are. */
+function ProtectionBadge({ s, onDetails }: { s: VaultStatusDto; onDetails: () => void }) {
+  const os = s.protection === 'kdf+safestorage';
+  return (
+    <div className="mb-3">
+      <button
+        type="button"
+        onClick={onDetails}
+        data-testid="protection-badge"
+        data-protection={os ? 'os' : 'password-only'}
+        title="Show the security details"
+        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] hover:bg-hover ${os ? 'border-line text-muted' : 'border-warn text-warn'}`}
+      >
+        <ShieldCheck size={13} />
+        {os ? (navigator.userAgent.includes('Windows') ? 'Protected by Windows DPAPI' : 'Protected by the OS key store') : 'Master password only'}
+        <span className="underline">Details</span>
+      </button>
+    </div>
   );
 }
 
@@ -667,6 +688,7 @@ function Vault() {
         <Locked status={status} onUnlocked={reload} />
       ) : (
         <div data-testid="vault-unlocked">
+          <ProtectionBadge s={status} onDetails={() => setTab('settings')} />
           <div className="mb-4 flex gap-1" role="tablist">
             {tabBtn('logins', `Logins (${status.entryCount ?? 0})`)}
             {tabBtn('generator', 'Generator')}
