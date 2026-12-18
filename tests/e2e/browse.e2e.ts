@@ -86,7 +86,7 @@ test('the settings pages open, including About and Performance', async () => {
 
 test('a private window leaves nothing in history', async () => {
   const app = await launch();
-    const chrome = await app.chrome();
+  try {
     const before = new Set(app.app.windows());
     await app.control('/shortcut', { command: 'new-incognito-window' });
     // The new window has its own chrome page (?incognito=1).
