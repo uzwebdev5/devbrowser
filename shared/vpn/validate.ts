@@ -85,8 +85,12 @@ export function validateLabel(raw: string): Check<string> {
 }
 
 const PROTOCOLS: readonly VpnProtocol[] = ['l2tp', 'sstp', 'ikev2'];
-const AUTHS: readonly VpnAuthMethod[] = ['mschapv2', 'chap', 'pap'];
+const AUTHS: readonly VpnAuthMethod[] = ['mschapv2', 'chap', 'pap', 'eap'];
 export const isProtocol = (s: unknown): s is VpnProtocol => typeof s === 'string' && (PROTOCOLS as readonly string[]).includes(s);
+/** Windows: IKEv2 accepts only EAP (or a machine certificate); L2TP and SSTP take the password protocols. */
+export function authAllowedFor(protocol: VpnProtocol, auth: VpnAuthMethod): boolean {
+  return protocol === 'ikev2' ? auth === 'eap' : auth !== 'eap';
+}
 export const isAuthMethod = (s: unknown): s is VpnAuthMethod => typeof s === 'string' && (AUTHS as readonly string[]).includes(s);
 
 /** The IP echo endpoint: https only, no credentials or fragment, a valid host. */

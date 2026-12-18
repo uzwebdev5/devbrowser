@@ -6,7 +6,7 @@ export type VpnRowProtocol = 'l2tp' | 'sstp' | 'ikev2';
 export type VpnRowSource = 'vpngate' | 'custom';
 
 export interface VpnProfileConfig {
-  auth: 'mschapv2' | 'chap' | 'pap';
+  auth: 'mschapv2' | 'chap' | 'pap' | 'eap';
   country?: string | null;
 }
 
@@ -45,7 +45,7 @@ export class SqliteVpnRepository implements VpnRepository {
     let config: VpnProfileConfig = { auth: 'mschapv2' };
     try {
       const c = JSON.parse((r['config_json'] as string | null) ?? '{}') as Partial<VpnProfileConfig>;
-      config = { auth: c.auth === 'chap' || c.auth === 'pap' ? c.auth : 'mschapv2', country: typeof c.country === 'string' ? c.country : null };
+      config = { auth: c.auth === 'chap' || c.auth === 'pap' || c.auth === 'eap' ? c.auth : 'mschapv2', country: typeof c.country === 'string' ? c.country : null };
     } catch {
       /* keep defaults */
     }

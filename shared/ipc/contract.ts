@@ -226,7 +226,7 @@ export const invokeSchemas = {
         label: z.string().min(1).max(60),
         server: z.string().min(1).max(253),
         protocol: z.enum(['l2tp', 'sstp', 'ikev2']),
-        auth: z.enum(['mschapv2', 'chap', 'pap']),
+        auth: z.enum(['mschapv2', 'chap', 'pap', 'eap']),
         username: z.string().min(1).max(128),
         password: Secret,
         psk: z.string().max(256).optional(),

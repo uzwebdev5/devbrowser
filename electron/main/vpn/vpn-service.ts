@@ -4,6 +4,7 @@ import { AppError } from '../../../database/errors';
 import {
   VPN_LIMITS,
   VPN_PROTOCOL_LABELS,
+  type VpnAuthMethod,
   type VpnCreateProfileRequest,
   type VpnOverviewDto,
   type VpnPanelState,
@@ -13,7 +14,7 @@ import {
   type VpnSettingsDto,
   type VpnStateDto,
 } from '../../../shared/vpn/types';
-import { isAuthMethod, isManagedEntryName, isProtocol, makeEntryName, validateEchoUrl, validateLabel, validateSecret, validateServerAddress, validateUsername } from '../../../shared/vpn/validate';
+import { authAllowedFor, isAuthMethod, isManagedEntryName, isProtocol, makeEntryName, validateEchoUrl, validateLabel, validateSecret, validateServerAddress, validateUsername } from '../../../shared/vpn/validate';
 import type { SettingsService } from '../settings/settings-service';
 import type { FetchLike } from '../ai/provider';
 import type { SecretBox } from '../ai/key-store';
@@ -226,7 +227,7 @@ export class VpnService {
     let label: string;
     let server: string;
     let protocol: VpnProtocol;
-    let auth: 'mschapv2' | 'chap' | 'pap' = 'mschapv2';
+    let auth: VpnAuthMethod = 'mschapv2';
     let username: string;
     let password: string;
     let psk: string | undefined;
@@ -249,6 +250,7 @@ export class VpnService {
       protocol = req.protocol;
       if (!isProtocol(protocol)) throw new VpnUserError('Unknown protocol.');
       if (!isAuthMethod(req.auth)) throw new VpnUserError('Unknown authentication method.');
+      if (!authAllowedFor(protocol, req.auth)) throw new VpnUserError(protocol === 'ikev2' ? 'IKEv2 supports only EAP here.' : 'EAP is only used with IKEv2.');
       auth = req.auth;
       const sv = validateServerAddress(req.server);
       if (!sv.ok) throw new VpnUserError(sv.error);

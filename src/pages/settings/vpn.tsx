@@ -291,11 +291,17 @@ function CustomBox({ o, act }: { o: VpnOverviewDto; act: (p: Promise<unknown>) =
             <option value="sstp">SSTP</option>
             <option value="l2tp">L2TP/IPsec</option>
           </select>
-          <select className={inputClass} value={auth} onChange={(e) => setAuth(e.target.value as VpnAuthMethod)} aria-label="Authentication method">
-            <option value="mschapv2">MS-CHAP v2 (recommended)</option>
-            <option value="chap">CHAP</option>
-            <option value="pap">PAP (sent unprotected inside the tunnel setup; avoid)</option>
-          </select>
+          {protocol === 'ikev2' ? (
+            <p className="text-[12px] text-muted" data-testid="vpn-ikev2-auth">
+              IKEv2 uses EAP (Windows' default, EAP-MSCHAPv2) with the user name and password below. Windows does not allow MS-CHAPv2, CHAP or PAP for IKEv2. Whether rasdial can supply the EAP password is [verify on Windows]; if connecting fails, connect this profile from Windows Settings > Network > VPN. For certificate-based IKEv2, create the profile in Windows Settings.
+            </p>
+          ) : (
+            <select className={inputClass} value={auth === 'eap' ? 'mschapv2' : auth} onChange={(e) => setAuth(e.target.value as VpnAuthMethod)} aria-label="Authentication method">
+              <option value="mschapv2">MS-CHAP v2 (recommended)</option>
+              <option value="chap">CHAP</option>
+              <option value="pap">PAP (weak; avoid)</option>
+            </select>
+          )}
           <input className={inputClass} placeholder="User name" aria-label="User name" autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} />
           <input className={inputClass} type="password" placeholder="Password" aria-label="Password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
           {protocol === 'l2tp' && <input className={inputClass} type="password" placeholder="Pre-shared key (optional)" aria-label="Pre-shared key" autoComplete="off" value={psk} onChange={(e) => setPsk(e.target.value)} />}
@@ -304,7 +310,7 @@ function CustomBox({ o, act }: { o: VpnOverviewDto; act: (p: Promise<unknown>) =
             <Btn
               data-testid="vpn-custom-save"
               onClick={() => {
-                void act(vpn.createProfile({ source: 'custom', label, server, protocol, auth, username, password, ...(protocol === 'l2tp' && psk ? { psk } : {}) })).then((ok) => {
+                void act(vpn.createProfile({ source: 'custom', label, server, protocol, auth: protocol === 'ikev2' ? 'eap' : auth === 'eap' ? 'mschapv2' : auth, username, password, ...(protocol === 'l2tp' && psk ? { psk } : {}) })).then((ok) => {
                   if (ok) {
                     setOpen(false);
                     setPassword('');

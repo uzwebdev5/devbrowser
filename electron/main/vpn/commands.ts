@@ -1,6 +1,6 @@
 import { win32 } from 'node:path';
 import type { VpnAuthMethod, VpnProtocol } from '../../../shared/vpn/types';
-import { isAuthMethod, isManagedEntryName, isProtocol, validateSecret, validateServerAddress, validateUsername, type Check } from '../../../shared/vpn/validate';
+import { authAllowedFor, isAuthMethod, isManagedEntryName, isProtocol, validateSecret, validateServerAddress, validateUsername, type Check } from '../../../shared/vpn/validate';
 
 /**
  * Command construction for the Windows VPN client. SECURITY (this is the command-injection surface):
@@ -118,7 +118,7 @@ export interface AddProfileParams {
 }
 
 const TUNNEL: Record<VpnProtocol, string> = { l2tp: 'L2tp', sstp: 'Sstp', ikev2: 'Ikev2' };
-const AUTH: Record<VpnAuthMethod, string> = { mschapv2: 'MSChapv2', chap: 'Chap', pap: 'Pap' };
+const AUTH: Record<VpnAuthMethod, string> = { mschapv2: 'MSChapv2', chap: 'Chap', pap: 'Pap', eap: 'Eap' };
 
 export function buildPowerShell(exe: { powershell: string }, payload: Record<string, unknown>): PsInvocation {
   return {
@@ -153,6 +153,7 @@ export function buildPsAdd(exe: { powershell: string }, p: AddProfileParams): Ch
   if (!server.ok) return server;
   if (!isProtocol(p.protocol)) return { ok: false, error: 'Unknown protocol.' };
   if (!isAuthMethod(p.auth)) return { ok: false, error: 'Unknown authentication method.' };
+  if (!authAllowedFor(p.protocol, p.auth)) return { ok: false, error: p.protocol === 'ikev2' ? 'IKEv2 supports only EAP in DevBrowser (Windows rejects MS-CHAPv2, CHAP and PAP for IKEv2).' : 'EAP is only used with IKEv2.' };
   let psk: string | undefined;
   if (p.psk !== undefined) {
     if (p.protocol !== 'l2tp') return { ok: false, error: 'A pre-shared key is only used with L2TP.' };

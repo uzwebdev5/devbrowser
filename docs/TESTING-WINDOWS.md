@@ -292,6 +292,8 @@ Connecting
 - [ ] Press Disconnect. Status returns to "Not connected", Windows shows the profile as disconnected, and your original IP is back on the ipify tab.
 - [ ] Try again with another server using SSTP (change the protocol filter to SSTP, add a profile, connect). Note whether it works and the exact messages if not. Public servers fail often: try up to three different ones before reporting a failure.
 
+- [ ] Optional, only if you have an IKEv2 server with user name and password: add a Custom server profile with IKEv2 (it uses EAP) and press Connect. Write down whether it connects or which error appears; rasdial may be unable to pass EAP credentials, in which case connect it from Windows Settings and tell me.
+
 Failure handling
 - [ ] Add a "Custom server" profile with a wrong password for a server you know (or use a VPN Gate server's address with user name `vpn` and password `wrong`, protocol SSTP). Connect: a clear "user name or password rejected (error 691)" message appears and the state is "Connection problem", never "Connected".
 - [ ] Press Connect, then press Cancel quickly: it stops, status says the connection was cancelled, and Windows shows no connected VPN.

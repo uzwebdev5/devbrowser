@@ -46,12 +46,16 @@ describe.skipIf(!enabled)('Windows VpnClient integration (create, read back, rem
     expect(await adapter.removeProfile(sstp)).toBe(false); // already gone: no error
   }, 120_000);
 
-  it('creates an L2TP profile with a pre-shared key, and an IKEv2 profile', async () => {
+  it('creates an L2TP profile with a pre-shared key', async () => {
     const a = await adapter.createProfile({ name: l2tp, server: '192.0.2.10', protocol: 'l2tp', auth: 'mschapv2', psk: 'vpn' });
     expect(a.tunnel.toLowerCase()).toBe('l2tp');
-    const b = await adapter.createProfile({ name: ikev2, server: 'devbrowser-ci-test.invalid', protocol: 'ikev2', auth: 'mschapv2' });
-    expect(b.tunnel.toLowerCase()).toBe('ikev2');
     expect(await adapter.removeProfile(l2tp)).toBe(true);
+  }, 120_000);
+
+  it('creates an IKEv2 profile with EAP (Windows rejects MSCHAPv2/CHAP/PAP for IKEv2)', async () => {
+    const b = await adapter.createProfile({ name: ikev2, server: 'devbrowser-ci-test.invalid', protocol: 'ikev2', auth: 'eap' });
+    expect(b.tunnel.toLowerCase()).toBe('ikev2');
+    expect(b.auth.toLowerCase()).toContain('eap');
     expect(await adapter.removeProfile(ikev2)).toBe(true);
   }, 120_000);
 

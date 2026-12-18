@@ -2,7 +2,7 @@
 
 export type VpnProtocol = 'l2tp' | 'sstp' | 'ikev2';
 export type VpnSource = 'vpngate' | 'custom';
-export type VpnAuthMethod = 'mschapv2' | 'chap' | 'pap';
+export type VpnAuthMethod = 'mschapv2' | 'chap' | 'pap' | 'eap';
 
 export const VPN_PROTOCOL_LABELS: Record<VpnProtocol, string> = { l2tp: 'L2TP/IPsec', sstp: 'SSTP', ikev2: 'IKEv2' };
 export const VPN_SOURCE_LABELS: Record<VpnSource, string> = { vpngate: 'VPN Gate (public volunteer servers)', custom: 'Custom server' };

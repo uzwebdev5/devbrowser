@@ -147,6 +147,16 @@ describe('PowerShell invocation', () => {
     expect(buildPsRemove(exe, NAME).ok).toBe(true);
   });
 
+  it('IKEv2 is built with EAP only; password protocols are refused for IKEv2 and EAP for L2TP/SSTP', () => {
+    const ok = add({ protocol: 'ikev2', auth: 'eap' });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(JSON.parse(ok.value.stdin)).toMatchObject({ tunnel: 'Ikev2', auth: 'Eap' });
+    for (const a of ['mschapv2', 'chap', 'pap']) expect(add({ protocol: 'ikev2', auth: a }).ok, a).toBe(false);
+    expect(add({ protocol: 'sstp', auth: 'eap' }).ok).toBe(false);
+    expect(add({ protocol: 'l2tp', auth: 'eap' }).ok).toBe(false);
+    expect(add({ protocol: 'l2tp', auth: 'chap' }).ok).toBe(true);
+  });
+
   it('non-ASCII values are escaped so the console code page cannot change them', () => {
     const s = asciiJson({ psk: 'ключ-密码' });
     expect(/^[\x20-\x7e]*$/.test(s)).toBe(true);

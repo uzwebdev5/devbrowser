@@ -146,6 +146,17 @@ describe('VpnService: profile creation', () => {
   });
 });
 
+describe('VpnService: IKEv2 authentication', () => {
+  it('accepts EAP for IKEv2 and rejects password protocols for it', async () => {
+    const e = make();
+    await e.svc.createProfile(custom({ protocol: 'ikev2', auth: 'eap', psk: undefined }), true);
+    expect(e.sys.created[0]).toMatchObject({ protocol: 'ikev2', auth: 'eap' });
+    await expect(e.svc.createProfile(custom({ label: 'B', protocol: 'ikev2', auth: 'mschapv2', psk: undefined }), true)).rejects.toBeInstanceOf(VpnUserError);
+    await expect(e.svc.createProfile(custom({ label: 'C', protocol: 'sstp', auth: 'eap', psk: undefined }), true)).rejects.toBeInstanceOf(VpnUserError);
+    expect(e.sys.created).toHaveLength(1);
+  });
+});
+
 describe('VpnService: deleting and cleanup', () => {
   let e: Env;
   beforeEach(() => {
