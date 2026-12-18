@@ -390,21 +390,32 @@ Phase 1A and Phase 1B items; all APPROVED by owner on 2026-12-17 (numbering kept
 
 63. **Size caps.** 30,000 characters of page text for AI; 120,000 characters and 4,000 text nodes for page translation; batches of up to 100 strings or 4,500 characters (40 and 3,000 for AI translation). **(APPROVED by owner on 2026-12-18)**
 
+64. **Process model for VPN.** Windows VPN profiles are driven with the built-in VpnClient PowerShell cmdlets (Windows PowerShell 5.1, absolute path) and `rasdial.exe`, started only through an injectable `ProcessRunner` with argument arrays. No new dependency and no native module. PowerShell receives one fixed script and its parameters as JSON on stdin. **(APPROVED by owner on 2026-12-18)**
+
+65. **rasdial credentials on argv.** `rasdial` only takes the user name and password as arguments, so they are visible to same-user processes for the seconds a connection attempt runs. Accepted for v1 and documented (SECURITY.md section 7); a `RasDial` P/Invoke through PowerShell `Add-Type` would avoid it but could not be tested here. **(APPROVED by owner on 2026-12-18)**
+
+66. **Profile naming and ownership.** Windows profiles are named `DevBrowser - <12 lowercase hex>` (generated, never user text); the user-visible label lives in the database. DevBrowser only creates, reads and removes names matching that pattern; leftovers without a database row are shown as orphans. **(APPROVED by owner on 2026-12-18)**
+
+67. **First-time confirmation.** The first Windows profile creation shows a native confirmation dialog (the page cannot answer it); the consent is remembered in `vpn.system_confirmed`. **(APPROVED by owner on 2026-12-18)**
+
+68. **Verification definition.** "Connected (verified)" = `rasdial` success + `Get-VpnConnection` reports Connected + public IP differs from the baseline measured before connecting, through a configurable HTTPS echo endpoint (default `https://api.ipify.org?format=json`), fetched with Electron `net` after `closeAllConnections()`. It can be disabled; the result is then labelled as not verified. **(APPROVED by owner on 2026-12-18)**
+
+69. **VPN Gate use.** Official CSV list over HTTPS only (no HTTP fallback), treated as untrusted; L2TP/IPsec with the project's public credentials and key, SSTP through `<hostname>.opengw.net`. Protocol availability per server is not in the list, so it is shown as "advertised", never as guaranteed. **(APPROVED by owner on 2026-12-18)**
+
+70. **Bounded reconnect.** At most 3 automatic reconnect attempts after a drop (waits 3 s, 10 s, 30 s), none for credential/profile errors, then an error state with a Reconnect button. Status polling every 5 s with doubling backoff up to 60 s on failed polls. **(APPROVED by owner on 2026-12-18)**
+
+71. **VPN outlives the app.** DevBrowser does not disconnect the VPN when it closes (it is a system-wide Windows connection); on the next start a connected DevBrowser profile is adopted and shown as connected but not verified. **(APPROVED by owner on 2026-12-18)**
+
+72. **VPN UI placement.** Toolbar button and panel through the existing `PanelOverlay` (a `vpn` panel kind); management in `devbrowser://settings/vpn` (host `settings`). The VPN service is app-wide (`services.vpn`), independent of any window and of the browser core. **(APPROVED by owner on 2026-12-18)**
+
+73. **Encryption level and auth defaults (to verify on Windows).** Profiles are created with `-EncryptionLevel Required`; L2TP and SSTP use `-AuthenticationMethod MSChapv2` (custom servers may choose CHAP or PAP); IKEv2 uses `-AuthenticationMethod Eap` with Windows' default EAP configuration (Windows rejects MSCHAPv2/CHAP/PAP for IKEv2, confirmed on a real Windows CI runner), no hand-written EAP XML. Whether `rasdial` can supply the user name and password to an EAP IKEv2 profile is unverified [verify on Windows]; if not, such profiles must be connected from Windows Settings, full tunnel (no split tunnelling), `-RememberCredential` never set. IKEv2 supports user name and password only; certificate IKEv2 is left to Windows settings. **(APPROVED by owner on 2026-12-18)**
+
+74. **Test-only Windows integration.** `tests/integration/vpn-windows.test.ts` runs only with `DEVBROWSER_WIN_INTEGRATION=1` on Windows (set for the `windows-latest` CI job); it creates, reads back and removes profiles and never connects. **(APPROVED by owner on 2026-12-18)**
+
 ### Decisions pending owner review
 
 Made where the approved docs were silent; each is the most conservative option and easy to reverse. Phases 2 and 3 (items 23-50) were approved on 2026-12-18 (above). Phase 4 items are numbered from 51.
 
-Phase 5 items are numbered from 64.
+Phase 5 items (64-74) were approved on 2026-12-18 (above). Phase 6 items are numbered from 75.
 
-64. **Process model for VPN.** Windows VPN profiles are driven with the built-in VpnClient PowerShell cmdlets (Windows PowerShell 5.1, absolute path) and `rasdial.exe`, started only through an injectable `ProcessRunner` with argument arrays. No new dependency and no native module. PowerShell receives one fixed script and its parameters as JSON on stdin.
-65. **rasdial credentials on argv.** `rasdial` only takes the user name and password as arguments, so they are visible to same-user processes for the seconds a connection attempt runs. Accepted for v1 and documented (SECURITY.md section 7); a `RasDial` P/Invoke through PowerShell `Add-Type` would avoid it but could not be tested here.
-66. **Profile naming and ownership.** Windows profiles are named `DevBrowser - <12 lowercase hex>` (generated, never user text); the user-visible label lives in the database. DevBrowser only creates, reads and removes names matching that pattern; leftovers without a database row are shown as orphans.
-67. **First-time confirmation.** The first Windows profile creation shows a native confirmation dialog (the page cannot answer it); the consent is remembered in `vpn.system_confirmed`.
-68. **Verification definition.** "Connected (verified)" = `rasdial` success + `Get-VpnConnection` reports Connected + public IP differs from the baseline measured before connecting, through a configurable HTTPS echo endpoint (default `https://api.ipify.org?format=json`), fetched with Electron `net` after `closeAllConnections()`. It can be disabled; the result is then labelled as not verified.
-69. **VPN Gate use.** Official CSV list over HTTPS only (no HTTP fallback), treated as untrusted; L2TP/IPsec with the project's public credentials and key, SSTP through `<hostname>.opengw.net`. Protocol availability per server is not in the list, so it is shown as "advertised", never as guaranteed.
-70. **Bounded reconnect.** At most 3 automatic reconnect attempts after a drop (waits 3 s, 10 s, 30 s), none for credential/profile errors, then an error state with a Reconnect button. Status polling every 5 s with doubling backoff up to 60 s on failed polls.
-71. **VPN outlives the app.** DevBrowser does not disconnect the VPN when it closes (it is a system-wide Windows connection); on the next start a connected DevBrowser profile is adopted and shown as connected but not verified.
-72. **VPN UI placement.** Toolbar button and panel through the existing `PanelOverlay` (a `vpn` panel kind); management in `devbrowser://settings/vpn` (host `settings`). The VPN service is app-wide (`services.vpn`), independent of any window and of the browser core.
-73. **Encryption level and auth defaults (to verify on Windows).** Profiles are created with `-EncryptionLevel Required`; L2TP and SSTP use `-AuthenticationMethod MSChapv2` (custom servers may choose CHAP or PAP); IKEv2 uses `-AuthenticationMethod Eap` with Windows' default EAP configuration (Windows rejects MSCHAPv2/CHAP/PAP for IKEv2, confirmed on a real Windows CI runner), no hand-written EAP XML. Whether `rasdial` can supply the user name and password to an EAP IKEv2 profile is unverified [verify on Windows]; if not, such profiles must be connected from Windows Settings, full tunnel (no split tunnelling), `-RememberCredential` never set. IKEv2 supports user name and password only; certificate IKEv2 is left to Windows settings.
-74. **Test-only Windows integration.** `tests/integration/vpn-windows.test.ts` runs only with `DEVBROWSER_WIN_INTEGRATION=1` on Windows (set for the `windows-latest` CI job); it creates, reads back and removes profiles and never connects.
 
