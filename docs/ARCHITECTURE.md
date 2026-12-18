@@ -308,18 +308,29 @@ Phase 1A and Phase 1B items; all APPROVED by owner on 2026-12-17 (numbering kept
 
 22. **`DEVBROWSER_TEST=1` is ignored in packaged builds** (supervisor request): the sandbox is skipped only when `!app.isPackaged`. **(APPROVED by owner on 2026-12-17)**
 
+23. **List sources and licensing.** The seed rows point at the public list URLs (EasyList, EasyPrivacy, uBlock "Badware risks"; the last URL was not verifiable from the container). Lists are downloaded at runtime on the user's machine and not bundled, because EasyList/EasyPrivacy licensing (GPLv3 / CC BY-SA) needs owner review before redistribution. **(APPROVED by owner on 2026-12-18)**
+
+24. **Statistics as aggregates.** `blocked_requests` stores hourly aggregates and `shield_settings` has fewer columns than DATABASE.md 2.11/2.12; `filter_lists` gained `category`, `position` and a `pending` status. **(APPROVED by owner on 2026-12-18)**
+
+25. **GPC and DNT default on.** Sent as headers only; `navigator.globalPrivacyControl` is not exposed. **(APPROVED by owner on 2026-12-18)**
+
+26. **No third-party cookie blocking.** Electron has no reliable switch; the settings page says "not available". Cookie and cache clearing ignore the time range. **(APPROVED by owner on 2026-12-18)**
+
+27. **Engine parsing on the main thread.** No worker yet; revisit if large lists cause jank. **(APPROVED by owner on 2026-12-18)**
+
+28. **Permission rules.** Sub-frame requests are only honoured when same-origin with the top page; pop-ups are allowed within a 3 s user-gesture window (default) or when the site is allowed; `navigator.permissions.query` reports "denied" for ask-style kinds (synchronous check handler). **(APPROVED by owner on 2026-12-18)**
+
+29. **Incognito sharing.** Bookmarks and search suggestions are shared with the normal profile; the history page is empty in incognito; the emptied partition object stays in memory until exit because Electron cannot destroy sessions. **(APPROVED by owner on 2026-12-18)**
+
+30. **Allowlist matching** is by exact hostname, and main-frame navigations are never blocked. **(APPROVED by owner on 2026-12-18)**
+
+31. **Ask-where downloads.** A path chosen in the Save As dialog is trusted only in memory for that run; after a restart, open / show-in-folder refuses paths outside the Downloads folder. **(APPROVED by owner on 2026-12-18)**
+
+32. **Test-only fetch map.** `DEVBROWSER_TEST_LISTS` maps list URLs to local files, honoured only for unpackaged runs with `DEVBROWSER_TEST=1`. **(APPROVED by owner on 2026-12-18)**
+
+33. **Tab state fix.** The tab manager now emits the decorated snapshot, which fixes a latent bug where pushed tab state always had `bookmarked: false`. **(APPROVED by owner on 2026-12-18)**
+
 ### Decisions pending owner review
 
-Made where the approved docs were silent; each is the most conservative option and easy to reverse. Phase 2 (privacy) items are numbered from 23.
+Made where the approved docs were silent; each is the most conservative option and easy to reverse. Phase 2 items 23-33 were approved on 2026-12-18 (above). Phase 3 items are numbered from 34.
 
-23. **List sources and licensing.** The seed rows point at the public list URLs (EasyList, EasyPrivacy, uBlock "Badware risks"; the last URL was not verifiable from the container). Lists are downloaded at runtime on the user's machine and not bundled, because EasyList/EasyPrivacy licensing (GPLv3 / CC BY-SA) needs owner review before redistribution.
-24. **Statistics as aggregates.** `blocked_requests` stores hourly aggregates and `shield_settings` has fewer columns than DATABASE.md 2.11/2.12; `filter_lists` gained `category`, `position` and a `pending` status.
-25. **GPC and DNT default on.** Sent as headers only; `navigator.globalPrivacyControl` is not exposed.
-26. **No third-party cookie blocking.** Electron has no reliable switch; the settings page says "not available". Cookie and cache clearing ignore the time range.
-27. **Engine parsing on the main thread.** No worker yet; revisit if large lists cause jank.
-28. **Permission rules.** Sub-frame requests are only honoured when same-origin with the top page; pop-ups are allowed within a 3 s user-gesture window (default) or when the site is allowed; `navigator.permissions.query` reports "denied" for ask-style kinds (synchronous check handler).
-29. **Incognito sharing.** Bookmarks and search suggestions are shared with the normal profile; the history page is empty in incognito; the emptied partition object stays in memory until exit because Electron cannot destroy sessions.
-30. **Allowlist matching** is by exact hostname, and main-frame navigations are never blocked.
-31. **Ask-where downloads.** A path chosen in the Save As dialog is trusted only in memory for that run; after a restart, open / show-in-folder refuses paths outside the Downloads folder.
-32. **Test-only fetch map.** `DEVBROWSER_TEST_LISTS` maps list URLs to local files, honoured only for unpackaged runs with `DEVBROWSER_TEST=1`.
-33. **Tab state fix.** The tab manager now emits the decorated snapshot, which fixes a latent bug where pushed tab state always had `bookmarked: false`.
