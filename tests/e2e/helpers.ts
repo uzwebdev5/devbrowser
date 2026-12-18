@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
@@ -74,7 +75,8 @@ export async function launch(opts: { userData?: string; env?: Record<string, str
   const userData = opts.userData ?? mkdtempSync(join(tmpdir(), 'devbrowser-e2e-'));
   const controlPort = nextPort++;
   const app = await electron.launch({
-    executablePath: join(ROOT, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
+    // require('electron') returns the binary path and downloads it first if it is missing.
+    executablePath: createRequire(__filename)('electron') as unknown as string,
     args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), join(ROOT, 'out', 'main', 'index.js'), `--user-data-dir=${userData}`],
     env: {
       ...process.env,

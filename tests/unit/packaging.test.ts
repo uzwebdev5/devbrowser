@@ -54,7 +54,8 @@ describe('electron-builder config', () => {
 
 describe('NSIS uninstall VPN cleanup', () => {
   const nsh = read('assets/branding/installer.nsh');
-  const ps = read('assets/branding/uninstall-vpn.ps1');
+  // The encoded command is built from the LF form; normalise so a CRLF checkout (Windows autocrlf) cannot change the comparison.
+  const ps = read('assets/branding/uninstall-vpn.ps1').replace(/\r\n/g, '\n');
   const b64 = /-EncodedCommand ([A-Za-z0-9+/=]+)/.exec(nsh)?.[1] ?? '';
   const decoded = Buffer.from(b64, 'base64').toString('utf16le');
 

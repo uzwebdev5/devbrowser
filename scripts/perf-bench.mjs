@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import Database from 'better-sqlite3';
 import { _electron as electron } from '@playwright/test';
 
@@ -56,7 +57,7 @@ async function run(fn) {
   const controlPort = ctrl++;
   const t0 = performance.now();
   const app = await electron.launch({
-    executablePath: join(ROOT, 'node_modules/electron/dist/electron'),
+    executablePath: createRequire(import.meta.url)('electron'),
     args: ['--no-sandbox', join(ROOT, 'out/main/index.js'), `--user-data-dir=${userData}`],
     env: { ...process.env, DEVBROWSER_TEST: '1', DEVBROWSER_TEST_CONTROL_PORT: String(controlPort) },
     timeout: 60_000,

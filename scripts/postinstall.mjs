@@ -7,6 +7,8 @@
 // This script never fails the install: it tries the rebuild, then verifies the module actually loads in Node.
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
@@ -20,6 +22,24 @@ if (process.env.DEVBROWSER_SKIP_REBUILD === '1') {
   });
   if (r.status !== 0) {
     console.warn('[postinstall] electron-rebuild failed or was unavailable; keeping the binary node-gyp compiled during npm install (N-API: works in Node and Electron).');
+  }
+}
+
+// electron 45 has no install script: its binary is downloaded lazily (node_modules/electron/index.js). Fetch it now so
+// `npm start`, electron-vite and the e2e tests work on a fresh clone. Never fails the install (the host may be blocked).
+if (process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {
+  console.log('[postinstall] ELECTRON_SKIP_BINARY_DOWNLOAD is set: not downloading the Electron binary');
+} else {
+  try {
+    const electronDir = dirname(require.resolve('electron/package.json'));
+    const present = existsSync(join(electronDir, 'path.txt')) && existsSync(join(electronDir, 'dist'));
+    if (!present) {
+      console.log('[postinstall] downloading the Electron binary...');
+      const d = spawnSync(process.execPath, [join(electronDir, 'install.js')], { stdio: 'inherit' });
+      if (d.status !== 0) console.warn('[postinstall] WARNING: the Electron binary could not be downloaded. The app will not start until it is: run `node node_modules/electron/install.js` with network access.');
+    }
+  } catch (e) {
+    console.warn('[postinstall] could not check the Electron binary:', e instanceof Error ? e.message : e);
   }
 }
 
