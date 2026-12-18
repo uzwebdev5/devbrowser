@@ -1,0 +1,168 @@
+name: Build Windows installer
+
+# Builds the UNSIGNED Windows x64 NSIS installer and portable exe on a Windows runner, then installs and uninstalls the
+# installer silently as a smoke test. Nothing is published: no release, no tag, no upload outside this workflow run.
+# Artifacts are kept for 14 days. Signing is OFF unless the repository secrets below exist (see docs/RELEASE.md).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      # Secrets are never printed. The step only reports WHICH signing mode applies; with no secrets the build is unsigned.
+      - name: Detect signing configuration
+        id: signing
+        shell: bash
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: |
+          if [ -n "$WIN_CSC_LINK" ]; then echo "mode=cert" >> "$GITHUB_OUTPUT"; echo "Signing: certificate (OV/EV) secrets found"
+          elif [ -n "$AZURE_TENANT_ID" ]; then echo "mode=azure" >> "$GITHUB_OUTPUT"; echo "Signing: Azure Trusted Signing secrets found"
+          else echo "mode=none" >> "$GITHUB_OUTPUT"; echo "Signing: skipped (no signing secrets configured): the build is UNSIGNED"; fi
+
+      - name: Build installer and portable exe (unsigned)
+        if: steps.signing.outputs.mode == 'none'
+        run: npm run dist:win
+
+      - name: Build installer and portable exe (signed with certificate)
+        if: steps.signing.outputs.mode == 'cert'
+        run: npm run build && npx electron-builder --win nsis portable --x64 --publish never --config electron-builder.signed-cert.yml
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          WIN_PUBLISHER_NAME: ${{ secrets.WIN_PUBLISHER_NAME }}
+
+      - name: Build installer and portable exe (signed with Azure Trusted Signing)
+        if: steps.signing.outputs.mode == 'azure'
+        run: npm run build && npx electron-builder --win nsis portable --x64 --publish never --config electron-builder.signed-azure.yml
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_CODESIGN_ENDPOINT: ${{ secrets.AZURE_CODESIGN_ENDPOINT }}
+          AZURE_CODESIGN_ACCOUNT: ${{ secrets.AZURE_CODESIGN_ACCOUNT }}
+          AZURE_CODESIGN_PROFILE: ${{ secrets.AZURE_CODESIGN_PROFILE }}
+          AZURE_PUBLISHER_NAME: ${{ secrets.AZURE_PUBLISHER_NAME }}
+
+      - name: Verify outputs and Electron fuses
+        shell: pwsh
+        run: |
+          Get-ChildItem release -File | Format-Table Name, Length
+          $setup = Get-ChildItem release -Filter 'DevBrowser-Setup-*-x64.exe' | Select-Object -First 1
+          $portable = Get-ChildItem release -Filter 'DevBrowser-*-x64-portable.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'NSIS installer missing' }
+          if (-not $portable) { throw 'portable exe missing' }
+          if (-not (Test-Path release/latest.yml)) { Write-Warning 'latest.yml missing: auto-update needs it (see docs/RELEASE.md)' }
+          node scripts/verify-fuses.mjs release/win-unpacked/DevBrowser.exe
+
+      - name: Upload installer, portable exe and latest.yml
+        uses: actions/upload-artifact@v4
+        with:
+          name: devbrowser-windows-x64
+          path: |
+            release/DevBrowser-Setup-*-x64.exe
+            release/DevBrowser-*-x64-portable.exe
+            release/latest.yml
+          if-no-files-found: error
+          retention-days: 14
+
+  install-smoke:
+    name: Install, launch, uninstall (windows-latest)
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout (scripts only are used)
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: devbrowser-windows-x64
+          path: dl
+
+      - name: Silent install
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dl -Filter 'DevBrowser-Setup-*-x64.exe' | Select-Object -First 1
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\DevBrowser'
+          $exe = Join-Path $dir 'DevBrowser.exe'
+          if (-not (Test-Path $exe)) { throw "DevBrowser.exe not found in $dir" }
+          if (-not (Test-Path (Join-Path $dir 'Uninstall DevBrowser.exe'))) { throw 'uninstaller missing' }
+          $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'DevBrowser.lnk'
+          $start = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\DevBrowser.lnk'
+          if (-not (Test-Path $desktop)) { throw "desktop shortcut missing: $desktop" }
+          if (-not (Test-Path $start)) { throw "Start Menu shortcut missing: $start" }
+          "INSTALL_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "DEVBROWSER_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "installed to $dir"
+
+      - name: Installed app launches and exits (guarded smoke switch), fuses are set
+        shell: pwsh
+        run: |
+          node scripts/smoke-packaged.mjs "$env:DEVBROWSER_EXE"
+          if ($LASTEXITCODE -ne 0) { throw 'installed app smoke run failed' }
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/verify-fuses.mjs "$env:DEVBROWSER_EXE"
+          if ($LASTEXITCODE -ne 0) { throw 'fuse verification failed' }
+
+      - name: Portable exe launches and exits
+        shell: pwsh
+        run: |
+          $portable = Get-ChildItem dl -Filter 'DevBrowser-*-x64-portable.exe' | Select-Object -First 1
+          node scripts/smoke-packaged.mjs $portable.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'portable app smoke run failed' }
+
+      - name: Silent uninstall removes the app and shortcuts
+        shell: pwsh
+        run: |
+          $dir = $env:INSTALL_DIR
+          $un = Join-Path $dir 'Uninstall DevBrowser.exe'
+          Start-Process -FilePath $un -ArgumentList '/S' -Wait
+          # The NSIS uninstaller re-launches itself from a temp copy and returns early: wait for the folder to go.
+          for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $dir 'DevBrowser.exe')); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path (Join-Path $dir 'DevBrowser.exe')) { throw 'DevBrowser.exe still present after uninstall' }
+          $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'DevBrowser.lnk'
+          $start = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\DevBrowser.lnk'
+          if (Test-Path $desktop) { throw 'desktop shortcut still present' }
+          if (Test-Path $start) { throw 'Start Menu shortcut still present' }
+          Write-Host 'uninstalled cleanly'

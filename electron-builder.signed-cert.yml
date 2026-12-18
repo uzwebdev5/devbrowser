@@ -1,0 +1,12 @@
+# Signed build with an OV/EV code-signing certificate. Mixes onto electron-builder.yml (extends). NO secrets here: the
+# certificate comes from the environment (docs/RELEASE.md). Usage:
+#   CSC_LINK=<path to .pfx, or base64 of it>  CSC_KEY_PASSWORD=<password>  WIN_PUBLISHER_NAME="CN as in the certificate"
+#   npx electron-builder --win nsis portable --x64 --publish never --config electron-builder.signed-cert.yml
+extends: electron-builder.yml
+win:
+  # With a publisher name set, electron-updater refuses updates not signed by that publisher.
+  verifyUpdateCodeSignature: true
+  signtoolOptions:
+    publisherName: ${env.WIN_PUBLISHER_NAME}
+    signingHashAlgorithms: [sha256]
+    rfc3161TimeStampServer: http://timestamp.digicert.com

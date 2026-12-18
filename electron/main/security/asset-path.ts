@@ -4,6 +4,8 @@
  * absolute, NUL, backslashes, encoded separators).
  */
 export function resolveAssetPath(pathname: string): string | null {
+  // An encoded separator in the raw path is never legitimate for our hashed asset names.
+  if (/%2f|%5c/i.test(pathname)) return null;
   let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);

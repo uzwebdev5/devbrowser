@@ -1,0 +1,13 @@
+# Signed build with Azure Trusted Signing (Windows, run on a Windows machine with the signing tooling available). Mixes
+# onto electron-builder.yml (extends). NO secrets here. Environment (docs/RELEASE.md):
+#   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET        (service principal with the signer role)
+#   AZURE_CODESIGN_ENDPOINT, AZURE_CODESIGN_ACCOUNT, AZURE_CODESIGN_PROFILE, AZURE_PUBLISHER_NAME
+#   npx electron-builder --win nsis portable --x64 --publish never --config electron-builder.signed-azure.yml
+extends: electron-builder.yml
+win:
+  verifyUpdateCodeSignature: true
+  azureSignOptions:
+    publisherName: ${env.AZURE_PUBLISHER_NAME}
+    endpoint: ${env.AZURE_CODESIGN_ENDPOINT}
+    codeSigningAccountName: ${env.AZURE_CODESIGN_ACCOUNT}
+    certificateProfileName: ${env.AZURE_CODESIGN_PROFILE}
