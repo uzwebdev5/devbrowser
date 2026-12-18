@@ -13,13 +13,24 @@ Runs on pushes and pull requests to `main`, and on manual dispatch. Each job run
 
 Permissions are `contents: read` only. No secrets are used. Runs for the same ref cancel the in-progress run when a new one starts.
 
+## E2E job (ci.yml)
+
+`e2e`: Playwright against the built app (`npm run test:e2e`, 10 tests), on ubuntu under `xvfb-run -a` and on windows. Traces off.
+
+## Windows build workflow
+
+`.github/workflows/build-windows.yml` (manual dispatch and pushes to main; permissions `contents: read`; it never publishes or tags).
+- `build` (windows-latest, Node 22): `npm ci`, typecheck, tests, then `npm run dist:win` (NSIS installer plus portable exe). The signing mode is detected from secrets (`CSC_LINK`, or the `AZURE_*` set); with none, the build is unsigned and the signing step is skipped. Verifies outputs and fuses, uploads artifact `devbrowser-windows-x64` for 14 days.
+- `install-smoke`: silent install, checks the exe, uninstaller and shortcuts, runs the packaged smoke (`DEVBROWSER_SMOKE_QUIT=1`) and fuse check, runs the portable exe, silent uninstall and removal check.
+
 ## What it cannot check yet
 
-- The installer build (electron-builder / packaging) is not part of CI.
+- The Windows installer workflow has not run yet at the time of writing (written without a Windows machine); expect first-run fixes.
+- Upgrade in place and auto-update need two published versions: manual.
 - Signed builds: no code-signing certificates are configured.
 - VPN behaviour: no network or VPN is available on the runners.
 - DPAPI behaviour at runtime: the Windows job only compiles and tests; it does not exercise DPAPI-backed secret storage in a running app.
-- Running the Electron app itself (no UI or end-to-end tests in CI).
+- SmartScreen, antivirus and DPI behaviour.
 
 ## Running it manually
 

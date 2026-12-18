@@ -308,3 +308,33 @@ Cleanup
 
 Report: Windows version, the VPN Gate servers you tried (country, protocol), what each state said, any error text with the "RAS" number, and the IPs you saw. Items marked "[verify on Windows]" in the code (cmdlet parameters, rasdial output) are exercised by this list.
 
+
+## Phase 6 - Installer, updates, performance, recovery
+
+Needs a Windows 10 or 11 PC (a clean VM is best). The installer is NOT code signed, so SmartScreen will warn.
+
+Get the build
+- [ ] On GitHub, Actions, "Build Windows", open the latest successful run (or press Run workflow on main). Check that the job "install-smoke" is green too; if either is red, copy the failing step's text and stop. Download the artifact `devbrowser-windows-x64` and unzip it.
+
+Install
+- [ ] Double-click `DevBrowser-Setup-...-x64.exe`. SmartScreen: click "More info", then "Run anyway" (write down exactly what Windows shows). The wizard lets you pick the folder. Finish.
+- [ ] A DevBrowser shortcut exists on the Desktop and in the Start Menu, and both start the browser. The icon is the blue-violet "D", also in the taskbar and Apps list.
+- [ ] Browse a few sites, add a bookmark, close and reopen: it still works.
+
+About and updates
+- [ ] Open `devbrowser://settings/about`: shows version, Electron/Chrome versions and a licenses button. Press "Check for updates": it should say there are no releases yet (not a scary error). The "Check automatically" switch can be turned off and stays off after restart.
+
+Tabs and performance
+- [ ] Open about 10 tabs. In Settings, Performance, set the discard time to 1 minute. Leave the browser and wait about 2 minutes. Background tabs look dimmed; Task Manager shows fewer DevBrowser processes. Click a dimmed tab: it reloads and Back still works. A tab where you typed into a form (not submitted) must NOT be discarded. Turn discard off: tabs stop being discarded.
+
+Crash recovery
+- [ ] With 3 tabs open, end the "DevBrowser" process in Task Manager (End task). Start it again: a bar says it did not shut down correctly, with Restore and Dismiss. Restore brings the tabs back. Repeat and press Dismiss: a clean start.
+- [ ] Open `devbrowser://settings/about` and note whether it mentions a crash log; the file is `%APPDATA%\DevBrowser\crash.log` (or `devbrowser`, see the folder). It should contain no web addresses.
+
+Portable
+- [ ] Run `DevBrowser-...-portable.exe` from another folder: it starts and works.
+
+Uninstall
+- [ ] Add one VPN profile in DevBrowser (Phase 5) first. Uninstall from Windows Settings, Apps. Press No on "delete data": reinstall and check your bookmarks are still there. Uninstall again: answer Yes to data and Yes to VPN profiles. Check: the data folder under `%APPDATA%` is gone, `DevBrowser - ...` profiles are gone from Windows Settings > VPN, and other VPN profiles are untouched. Report the exact wording of both questions.
+
+Report: Windows version, what SmartScreen showed, anything that failed, and process counts before and after discard.

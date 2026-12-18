@@ -244,7 +244,7 @@ fetch (main, https only, size and time limits) -> verify content-type/size -> pa
 
 - **Renderer crash**: `render-process-gone` (not deprecated `crashed`) on a tab -> mark tab `crashed`, show "Aw, snap" page with reload; other tabs unaffected. Repeated crash loop (3 in 60 s) stops auto-reload.
 - **GPU/utility crash**: `app.on('child-process-gone')` -> log; if GPU repeatedly fails, offer to restart with hardware acceleration disabled (setting; requires restart).
-- **App crash / kill**: write session snapshot to `tabs` table (and `workspace_tabs` on explicit save) debounced (2 s after any structural change) and on `before-quit`. A `clean_shutdown` flag in `browser_settings` set to `0` right after startup and `1` in orderly shutdown. If startup sees `0`: show "DevBrowser closed unexpectedly. Restore tabs?" (never silently reopen, never restore incognito).
+- **App crash / kill**: write session snapshot to `tabs` table (and `workspace_tabs` on explicit save) debounced (2 s after any structural change) and on `before-quit`. A `clean_shutdown` flag in `browser_settings` set to `0` right after startup and `1` in orderly shutdown. If startup sees `0`: show a recovery bar in the window ("DevBrowser did not shut down correctly. Restore tabs?" with Restore and Dismiss; never silently reopen, never restore incognito). In `continue` mode the tabs are restored and the bar says so. As built (Phase 6): the bar replaces the earlier native dialog; `render-process-gone` shows a sad-tab page with the reason (`clean-exit` ignored); `render-process-gone` and `child-process-gone` (GPU included) append to `userData/crash.log` (reason and exit code only, no URLs, capped at 128 KB). Tab discard (Phase 6) is described in section 3.
 - Restore previous session setting: `startup = newtab | continue | specific`. `continue` restores last session regardless of crash.
 - DB: SQLite WAL mode, `synchronous=NORMAL`; pre-migration file backup; integrity check (`PRAGMA quick_check`) after unclean shutdown; corrupted DB -> rename to `.corrupt-<ts>`, start fresh, tell the user.
 - Single instance: `app.requestSingleInstanceLock()`; second launch forwards URL/args to the first instance.
@@ -418,4 +418,16 @@ Made where the approved docs were silent; each is the most conservative option a
 
 Phase 5 items (64-74) were approved on 2026-12-18 (above). Phase 6 items are numbered from 75.
 
-
+75. **App id `com.devbrowser.app`** (installer, shortcuts, Windows notifications grouping). Changing it later breaks in-place upgrade.
+76. **`"license": "UNLICENSED"`** in package.json (no licence has been chosen; the repository stays all-rights-reserved until you decide).
+77. **Update checks default on** (`updates.auto_check`): 60 s after start and every 6 h, only fetching `latest.yml`; download and install always need the user's click. Updates are off in development and unsigned builds verify by sha512 only (SECURITY.md section 10).
+78. **Tab discard defaults**: on, after 30 minutes inactive, never the active, pinned, audible, loading or form-dirty tab. Discarded tabs keep their back/forward list but lose scroll and page JS state.
+79. **Recovery bar replaces the native "restore tabs?" dialog** after an unclean exit in newtab mode; incognito is never restored.
+80. **`devbrowser://settings/vpn` route** was missing from the protocol handler allowlist (bug fix), plus new `/about` and `/performance` routes; asset paths with encoded slashes are now rejected.
+81. **Test-only hooks**: about:blank placeholders for restored background tabs, `/shortcut` and `/discard` control routes, all gated by `DEVBROWSER_TEST=1` and not packaged. Reason: Playwright hangs on launch when 3 or more never-loaded tab targets exist.
+82. **`DEVBROWSER_SMOKE_QUIT=1`** is honoured only in packaged builds; it writes `smoke-ok.json` and quits (used by CI install smoke).
+83. **Dependency overrides** `tar` 8.1.9 and `semver` 7.8.6 (electron-updater), and moving `electron`, `react`, `react-dom`, `lucide-react`, `zustand` to devDependencies.
+84. **Uninstaller prompts**: keep user data by default; separate question to remove only `DevBrowser - <id>` VPN profiles via a fixed script; silent uninstall and updates keep everything.
+85. **Installer languages**: only en-US Chromium locale packs are shipped (smaller installer); per-user install by default, folder choice allowed.
+86. **Filter-list parsing stays on the main thread**; moving to a worker_thread was judged not low-risk (docs/PERFORMANCE.md).
+87. **Signed-build configs** (`electron-builder.signed-*.yml`) are prepared but untested; they need the owner's certificate or Azure account.

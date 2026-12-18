@@ -21,7 +21,10 @@ Status: compatibility probe done 2026-12-17 in a throwaway directory (not the pr
 | better-sqlite3 | 13.2.0 | 13.2.0 | - | Installed (npm package; no Electron-ABI binary, see 3) |
 | @types/better-sqlite3 | 9.6.0 | 9.6.0 | - | Installed |
 | @electron/rebuild | 4.2.1 | 4.2.1 | - | Installed. Rebuild run FAILED (blocked network, see 3) |
-| electron-builder | 26.18.0 | 26.18.0 | - | Installed |
+| electron-builder | 26.18.0 | 26.18.0 | - | Installed; Linux `--dir` build verified, NSIS NOT built locally |
+| electron-updater | 6.8.11 | - | Runtime dependency (Phase 6) | Installed, unit-tested with a fake; real feed NOT VERIFIED |
+| @playwright/test | 1.66.1 | - | E2E (Phase 6) | Installed, 10 tests pass on Linux |
+| @electron/fuses | 2.1.3 | - | Fuse verification script | Installed |
 | zod | 4.6.7 | 4.6.7 | - | Installed, tsc passes |
 | zustand | 5.1.0 | 5.1.0 | - | Installed |
 | lucide-react | 1.94.0 | 1.94.0 | - | Installed |
@@ -52,3 +55,5 @@ Environment: Node v22.23.5, npm 10.9.9, Linux. Probe dir: `/tmp/claude-0/s/28208
 - tailwindcss v4 + shadcn/ui CLI compatibility (D4 condition).
 - electron-builder NSIS packaging for Windows x64 (not attempted).
 - Vitest run (not attempted; only install and peer resolution checked).
+
+Phase 6 notes: `overrides` pin `tar` 8.1.9 and `semver` 7.8.6 (for electron-updater) to clear audit advisories. `electron`, `react`, `react-dom`, `lucide-react`, `zustand` are devDependencies (bundled or supplied by the packager).

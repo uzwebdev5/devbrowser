@@ -4,7 +4,7 @@ DevBrowser is a privacy-focused, AI-assisted desktop browser built on Electron, 
 
 ## Status
 
-Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Phase 2 (privacy) is done: DevShield request blocking, incognito windows, a permission manager and a privacy settings page. Phase 3 (workspaces and DevVault) is verified on Windows 10. Phase 4 (DevAI and DevTranslate) was verified by the owner on Windows 10. Phase 5 is implemented and awaits the owner's real-connection test: DevVPN, a front end for the VPN client built into Windows (VPN Gate public servers or your own IKEv2/SSTP/L2TP server). It is not complete until a real tunnel has been tested; see docs/TESTING-WINDOWS.md, Phase 5.
+Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Phase 2 (privacy) is done: DevShield request blocking, incognito windows, a permission manager and a privacy settings page. Phase 3 (workspaces and DevVault) is verified on Windows 10. Phase 4 (DevAI and DevTranslate) was verified by the owner on Windows 10. Phase 5 (DevVPN, a front end for the VPN client built into Windows) was verified by the owner with real VPN Gate servers. Phase 6 (production) is implemented: Windows installer and portable builds, update checks, tab discard, crash recovery, Playwright end-to-end tests and a security review. The installer is built by CI and is NOT yet verified on Windows; builds are unsigned. See docs/TESTING-WINDOWS.md, Phase 6.
 
 ## Features
 
@@ -55,6 +55,21 @@ npm test           # unit tests (Vitest)
 
 For development with hot reload, run `npm run build` once first (internal pages are served from `out/renderer`), then `npm run dev`.
 
+## Installing (Windows)
+
+Download `DevBrowser-Setup-<version>-x64.exe` (installer) or `DevBrowser-<version>-x64-portable.exe` from the CI run's artifact (Actions, "Build Windows", `devbrowser-windows-x64`) or, once published, from GitHub Releases. The builds are not code signed yet, so Windows SmartScreen shows "Windows protected your PC". Click "More info", then "Run anyway". Only do this for files you downloaded from this repository. The installer lets you choose the folder and creates desktop and Start Menu shortcuts. On uninstall it asks whether to delete your data (default: keep) and whether to remove DevBrowser's VPN profiles.
+
+## Building the installer
+
+```sh
+npm run dist:dir   # unpacked app in release/ (runs on the build OS, used for smoke tests)
+npm run dist:win   # Windows only: NSIS installer + portable exe in release/
+npm run test:e2e   # Playwright tests (Linux: xvfb-run -a npm run test:e2e)
+npm run perf       # relative performance benchmark (needs a display)
+```
+
+Release steps and signing: [docs/RELEASE.md](docs/RELEASE.md).
+
 ## Troubleshooting
 
 ### `gyp ERR! find VS ... missing any VC++ toolset` during `npm install`
@@ -74,4 +89,5 @@ Fix:
 - [docs/DATABASE.md](docs/DATABASE.md): schema and migrations
 - [docs/VERSIONS.md](docs/VERSIONS.md): pinned versions and compatibility checks
 - [docs/SECURITY.md](docs/SECURITY.md): security design
+- [docs/RELEASE.md](docs/RELEASE.md), [docs/PERFORMANCE.md](docs/PERFORMANCE.md), [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md)
 - [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md), [docs/CI.md](docs/CI.md), [docs/ROADMAP.md](docs/ROADMAP.md)

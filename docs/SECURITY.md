@@ -222,7 +222,7 @@ No telemetry or crash upload by default. No account. Search suggestions off or d
 6. Electron is not Chromium-the-product: no Safe Browsing, no Widevine DRM by default, no extension ecosystem equivalent, fewer security features (no Chrome sandbox site-isolation tuning beyond defaults), and updates depend on our release cadence.
 7. History, bookmarks, conversations and cookies are not encrypted at rest (OS account / BitLocker is the control), except cookie store if the cookie-encryption fuse is enabled.
 8. AI prompt-injection cannot be fully prevented; mitigation is no tools plus consent plus sanitized output. Data sent to providers is governed by their policies.
-9. Unsigned builds trigger SmartScreen warnings and weaken update trust; code signing is an owner decision (D11).
+9. Unsigned builds trigger SmartScreen warnings and weaken update trust (updates are checked by sha512 only, no publisher verification); the owner chose unsigned builds for now (2026-12-18). Sign before public distribution.
 10. VPN: behaviour depends on the provider/server; no kill switch; DNS leak/WebRTC IP leak protections are not guaranteed (WebRTC IP handling policy setting exists in Chromium via `webContents.setWebRTCIPHandlingPolicy` **[verify]** and will be set to a non-leaking default).
 11. Container testing cannot exercise the real sandbox (`--no-sandbox` under root) or Windows behaviours.
 12. No independent security audit has been performed.
@@ -234,8 +234,16 @@ No telemetry or crash upload by default. No account. Search suggestions off or d
 18. DevAI sends page text to the provider you chose after you allow it; the provider's retention policy applies and is outside our control. Conversations are stored unencrypted on disk. Prompt injection is mitigated, not prevented. Real provider calls were not verified in the container.
 19. Translation providers (Google Cloud Translation, a LibreTranslate server, or your AI provider) receive the page text you translate. Machine translation can be wrong; Uzbek support depends on the provider and is checked at run time.
 
-## 10. Security review gates
+## 10. Updates, packaging and fuses (Phase 6)
+
+- Updates: electron-updater, GitHub Releases provider (uzwebdev5/devbrowser). Checks run 60 s after start and every 6 h (setting `updates.auto_check`, default on) and by the manual button in `devbrowser://settings/about`. A check only asks GitHub for `latest.yml`. The download starts only after the user presses Download; the install happens only after the user presses "Restart to update". Never silent, no pre-releases, no downgrades, off in development, "no releases" is shown as a normal state.
+- Unsigned limitation: while builds are unsigned (current owner decision), `verifyUpdateCodeSignature` is false. The update is checked only by the sha512 in `latest.yml`, fetched over HTTPS from the same place as the file, so there is no independent publisher check. Anyone able to publish to the repository's releases can push code to all users. Sign builds before public distribution (docs/RELEASE.md); signed configs are ready (`electron-builder.signed-cert.yml`, `electron-builder.signed-azure.yml`) and turn the check on.
+- Fuses: RunAsNode, NODE_OPTIONS and `--inspect` off; ASAR integrity and only-load-from-asar on; cookie encryption on; file protocol extra privileges off. Verified by `scripts/verify-fuses.mjs`.
+- Uninstall: asks whether to delete user data (default keep) and whether to remove `DevBrowser - ...` VPN profiles (default keep), using a fixed script that matches only that name pattern.
+- Full review: docs/SECURITY-REVIEW.md.
+
+## 11. Security review gates
 - Phase 2 end: guards, permissions, CSP, IPC fuzz tests reviewed.
 - Phase 3 end: vault crypto review (ideally independent), DB plaintext scan test, autofill test matrix (lookalike domains, iframes, http, redirects, form-action mismatch).
 - Phase 4 end: prompt-injection test pages (hidden text, instructions in alt text, exfiltration via markdown image), consent bypass tests.
-- Phase 6: full checklist re-run on the packaged build, fuse verification, dependency audit, installer/update signature test on Windows.
+- Phase 6 (done in the container, see SECURITY-REVIEW.md; Windows parts pending owner): full checklist re-run on the packaged build, fuse verification, dependency audit, installer/update signature test on Windows.
