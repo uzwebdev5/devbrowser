@@ -20,6 +20,12 @@ import { TabManager, type TabHost } from '../tabs/tab-manager';
 import { computeLayout } from './layout';
 import type { SettingsStore } from './settings';
 import type { Session } from 'electron';
+import { IpcHandlerError } from '../ipc/registry';
+import type { SaveLoginPromptState } from '../../../shared/vault/types';
+import type { WorkspaceDeleteTarget, WorkspaceDto, WorkspacesState } from '../../../shared/workspaces/types';
+import type { WorkspaceService } from '../workspaces/workspace-service';
+import type { WorkspaceSessions } from '../workspaces/workspace-sessions';
+import type { VaultController } from '../vault/vault-controller';
 
 const DEFAULT_TOP_INSET = 80;
 
@@ -56,6 +62,10 @@ export interface BrowserCoreOptions {
   openIncognitoWindow(): void;
   /** Called once after the window is closed and its views are released (incognito cleanup). */
   onClosed?: () => void;
+  /** Workspaces (normal windows only; an incognito window has none). */
+  workspaceSupport?: { service: WorkspaceService; sessions: WorkspaceSessions<Session> };
+  /** DevVault glue (save prompt, key menu). */
+  vault?: VaultController;
 }
 
 /** Privacy collaborators of one window. */
@@ -115,7 +125,15 @@ export class BrowserCore implements TabHost {
     registerRole(this.chromeView.webContents, 'chrome');
     this.window.contentView.addChildView(this.chromeView);
 
-    this.tabs = new TabManager(opts.browsingSession, this, opts.browsingPartition, opts.pagesPreloadPath);
+    // With workspaces the first session is the ACTIVE workspace's (its own partition when isolated).
+    const ws = opts.workspaceSupport && !opts.incognito ? opts.workspaceSupport.service.active() : null;
+    this.tabs = new TabManager(
+      ws && opts.workspaceSupport ? opts.workspaceSupport.sessions.sessionFor(ws) : opts.browsingSession,
+      this,
+      ws ? ws.partition : opts.browsingPartition,
+      opts.pagesPreloadPath,
+    );
+    if (ws) opts.services.engines.setOverride(ws.searchEngineId);
     this.overlay = new SuggestOverlay({
       window: this.window,
       session: opts.uiSession,
@@ -505,6 +523,11 @@ export class BrowserCore implements TabHost {
       case 'close':
         if (this.panel.current?.kind === 'shield') this.panel.hide();
         break;
+      case 'login-save':
+      case 'login-never':
+      case 'login-dismiss':
+        void this.opts.vault?.handlePanelAction(this, action).catch((e: unknown) => console.error('[vault]', e instanceof Error ? e.message : e));
+        break;
     }
   }
 
@@ -570,7 +593,132 @@ export class BrowserCore implements TabHost {
       case 'new-incognito-window':
         this.opts.openIncognitoWindow();
         break;
+      default: {
+        // workspace-1 .. workspace-9: jump to the n-th workspace (Ctrl+Shift+1..9)
+        const n = /^workspace-(\d)$/.exec(command);
+        if (n && this.opts.workspaceSupport && !this.incognito) {
+          const target = this.opts.workspaceSupport.service.list()[Number(n[1]) - 1];
+          if (target) void this.switchWorkspace(target.id).catch((e: unknown) => console.error('[workspace]', e instanceof Error ? e.message : e));
+        }
+      }
     }
+  }
+
+  // ---------- workspaces ----------
+  workspacesState(): WorkspacesState {
+    const svc = this.opts.workspaceSupport?.service;
+    if (!svc) return { workspaces: [], activeId: '' };
+    return { workspaces: svc.list(), activeId: svc.activeId() };
+  }
+
+  emitWorkspaces(): void {
+    if (this.incognito) return;
+    this.send('workspaces:state', this.workspacesState());
+    this.tabs.sendToInternalPages(['settings', 'newtab', 'bookmarks'], 'data:changed', 'workspaces');
+  }
+
+  private requireWorkspaces(): { service: WorkspaceService; sessions: WorkspaceSessions<Session> } {
+    const w = this.opts.workspaceSupport;
+    if (!w || this.incognito) throw new IpcHandlerError('FORBIDDEN', 'Workspaces are not available in a private window');
+    return w;
+  }
+
+  private sessionCtx(ws: WorkspaceDto): { session: Session; partition: string } {
+    return { session: this.requireWorkspaces().sessions.sessionFor(ws), partition: ws.partition };
+  }
+
+  /**
+   * Switch workspace: save the current tab set, make the target active, destroy the current page views and restore
+   * the target's saved set (only its active tab loads now). Isolated targets use their own partition.
+   */
+  async switchWorkspace(id: string): Promise<void> {
+    const { service, sessions } = this.requireWorkspaces();
+    const target = service.get(id);
+    if (!target) throw new IpcHandlerError('NOT_FOUND', 'Workspace not found');
+    if (target.id === service.activeId()) return;
+    this.panel.hide();
+    this.overlay.close();
+    const snap = this.tabs.snapshot();
+    this.opts.services.sessionWriter.saveNow(snap.tabs, snap.activeId); // writes the OUTGOING workspace's set
+    service.setActive(id);
+    this.opts.services.engines.setOverride(target.searchEngineId);
+    const plan = this.opts.services.session.loadWorkspace(id);
+    this.tabs.replaceAll({ session: sessions.sessionFor(target), partition: target.partition }, plan);
+    this.tabs.refresh();
+    this.emitWorkspaces();
+    this.tabs.sendToInternalPages(['bookmarks', 'newtab'], 'data:changed', 'bookmarks');
+  }
+
+  /**
+   * Isolation flag. Changing it for a workspace that has tabs reloads them in the new partition, so the first call
+   * only reports `needsConfirmation`; existing cookies and site data are NOT copied between partitions.
+   */
+  async setWorkspaceIsolated(id: string, isolated: boolean, confirmed: boolean): Promise<{ needsConfirmation: boolean; openTabs: number; workspace: WorkspaceDto }> {
+    const { service } = this.requireWorkspaces();
+    const ws = service.get(id);
+    if (!ws) throw new IpcHandlerError('NOT_FOUND', 'Workspace not found');
+    if (ws.isolated === isolated) return { needsConfirmation: false, openTabs: 0, workspace: ws };
+    const isActive = service.activeId() === id;
+    const openTabs = isActive ? this.tabs.tabCount() : this.opts.services.session.loadWorkspace(id).tabs.length;
+    if (openTabs > 0 && isActive && !confirmed) return { needsConfirmation: true, openTabs, workspace: ws };
+    if (isActive) {
+      const snap = this.tabs.snapshot();
+      this.opts.services.sessionWriter.saveNow(snap.tabs, snap.activeId);
+    }
+    const updated = service.setIsolated(id, isolated);
+    if (isActive) {
+      const plan = this.opts.services.session.loadWorkspace(id);
+      this.tabs.replaceAll(this.sessionCtx(updated), plan);
+      this.tabs.refresh();
+    }
+    this.emitWorkspaces();
+    return { needsConfirmation: false, openTabs, workspace: updated };
+  }
+
+  /** Deletes a workspace after the caller's explicit confirmation and an explicit choice for its data. */
+  async deleteWorkspace(id: string, target: WorkspaceDeleteTarget): Promise<void> {
+    const { service, sessions } = this.requireWorkspaces();
+    const ws = service.get(id);
+    if (!ws) throw new IpcHandlerError('NOT_FOUND', 'Workspace not found');
+    const fallback = service.fallbackFor(id, target); // throws for the last workspace / a bad target
+    if (service.activeId() === id) await this.switchWorkspace(fallback.id);
+    service.delete(id, target);
+    if (ws.isolated) await sessions.wipe(ws); // session APIs, never by deleting the folder while it may be in use
+    this.emitWorkspaces();
+    this.tabs.refresh();
+    this.tabs.sendToInternalPages(['bookmarks', 'newtab'], 'data:changed', 'bookmarks');
+  }
+
+  openWorkspaceMenu(x: number, y: number): void {
+    const { service } = this.requireWorkspaces();
+    const state = this.workspacesState();
+    const template: MenuItemConstructorOptions[] = [
+      ...state.workspaces.map((w, i): MenuItemConstructorOptions => ({
+        label: `${w.name}${w.isolated ? '  (isolated)' : ''}`,
+        type: 'radio',
+        checked: w.id === state.activeId,
+        accelerator: i < 9 ? `Ctrl+Shift+${i + 1}` : undefined,
+        click: () => void this.switchWorkspace(w.id).catch((e: unknown) => console.error('[workspace]', e instanceof Error ? e.message : e)),
+      })),
+      { type: 'separator' },
+      { label: 'Manage workspaces…', click: () => this.tabs.openInternal('settings', '/workspaces') },
+    ];
+    void service;
+    Menu.buildFromTemplate(template).popup({ x, y });
+  }
+
+  // ---------- DevVault panel ----------
+  showSaveLoginPanel(state: SaveLoginPromptState): void {
+    if (this.window.isDestroyed()) return;
+    if (this.panel.current?.kind === 'permission') return; // a permission prompt has priority
+    this.overlay.close();
+    const [w] = this.window.getContentSize();
+    const width = 380;
+    void this.panel.show({ kind: 'save-login', login: state }, { x: Math.max(0, (w ?? width) - width - 16), y: this.topInset + 4, width, height: state.needsUnlock ? 250 : 196 });
+  }
+
+  hideSaveLoginPanel(): void {
+    if (this.panel.current?.kind === 'save-login') this.panel.hide();
   }
 
   // ---------- native menus (draw above page views) ----------
@@ -601,7 +749,26 @@ export class BrowserCore implements TabHost {
       { label: 'Bookmarks', accelerator: 'Ctrl+Shift+O', click: () => this.onShortcut('open-bookmarks') },
       { label: 'History', accelerator: 'Ctrl+H', click: () => this.onShortcut('open-history') },
       { label: 'Downloads', accelerator: 'Ctrl+J', click: () => this.onShortcut('open-downloads') },
+      { label: 'DevVault (passwords)', click: () => this.tabs.openInternal('vault') },
       { label: 'Settings and privacy', click: () => this.tabs.openInternal('settings', '/privacy') },
+      ...(this.opts.workspaceSupport && !this.incognito
+        ? ([
+            {
+              label: 'Workspaces',
+              submenu: [
+                ...this.workspacesState().workspaces.map((w, i): MenuItemConstructorOptions => ({
+                  label: w.name,
+                  type: 'radio',
+                  checked: w.id === this.workspacesState().activeId,
+                  accelerator: i < 9 ? `Ctrl+Shift+${i + 1}` : undefined,
+                  click: () => void this.switchWorkspace(w.id).catch((e: unknown) => console.error('[workspace]', e instanceof Error ? e.message : e)),
+                })),
+                { type: 'separator' },
+                { label: 'Manage workspaces…', click: () => this.tabs.openInternal('settings', '/workspaces') },
+              ],
+            },
+          ] as MenuItemConstructorOptions[])
+        : []),
       { type: 'separator' },
       { label: 'Find in page', accelerator: 'Ctrl+F', click: () => this.onShortcut('find') },
       { label: 'Zoom in', accelerator: 'Ctrl++', click: () => this.onShortcut('zoom-in') },

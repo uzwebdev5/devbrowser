@@ -30,6 +30,7 @@ export function App() {
       api.on('window:state', (w) => store.setFullscreen(w.fullscreen)),
       api.on('settings:changed', (s) => store.setSettings(s)),
       api.on('downloads:summary', (d) => store.setDownloads(d)),
+      api.on('workspaces:state', (w) => store.setWorkspaces(w)),
       api.on('ui:command', (c) => {
         if (c === 'focus-address') useBrowserStore.getState().requestAddressFocus();
         else useBrowserStore.getState().openFind();
@@ -38,8 +39,9 @@ export function App() {
     api.tabs.list().then((s) => store.setTabs(s.tabs, s.activeId, s.canReopenClosed)).catch(console.error);
     api.settings.get().then((s) => store.setSettings(s)).catch(console.error);
     api.downloads.summary().then((d) => store.setDownloads(d)).catch(console.error);
+    if (!incognito) api.workspaces.get().then((w) => store.setWorkspaces(w)).catch(console.error);
     return () => offs.forEach((off) => off());
-  }, []);
+  }, [incognito]);
 
   // Report the chrome height to main, which owns view geometry.
   useEffect(() => {

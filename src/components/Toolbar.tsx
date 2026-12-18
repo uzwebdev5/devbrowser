@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Download, EllipsisVertical, RotateCw, ShieldAlert, ShieldCheck, Star, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, EllipsisVertical, KeyRound, RotateCw, ShieldAlert, ShieldCheck, Star, X } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { zoomPercent } from '../../shared/browser/zoom';
 import { selectActiveTab, useBrowserStore } from '../stores/browser-store';
@@ -77,6 +77,16 @@ export function Toolbar() {
             {tab.blocked > 999 ? '999+' : tab.blocked}
           </span>
         )}
+      </IconButton>
+      <IconButton
+        label="DevVault: saved logins for this page"
+        onClick={(e: MouseEvent<HTMLButtonElement>) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          run(api.vault.openMenu(r.right - 4, r.bottom + 2));
+        }}
+        data-testid="vault-button"
+      >
+        <KeyRound size={16} />
       </IconButton>
       <IconButton
         label={tab?.bookmarked ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)'}

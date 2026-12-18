@@ -2,12 +2,15 @@ import { z } from 'zod';
 import { PERMISSION_KINDS } from '../privacy/permissions';
 import { MAX_URL_LENGTH } from '../address-bar/url-policy';
 import type { InvokeChannel } from './channels';
+import { WORKSPACE_COLORS, WORKSPACE_ICONS, WORKSPACE_NAME_MAX } from '../workspaces/types';
 
 const TabId = z.string().min(1).max(64);
 
 const Id = z.string().min(1).max(64);
 const Url = z.string().min(1).max(MAX_URL_LENGTH);
 const Empty = z.object({}).strict();
+/** Passwords are never trimmed or normalised here; length-bounded only. */
+const Secret = z.string().min(1).max(1024);
 const TabRef = z.object({ tabId: TabId }).strict();
 
 /** Request schemas for every invoke channel. Strict objects: unknown keys are rejected. */
@@ -46,7 +49,7 @@ export const invokeSchemas = {
     .object({ tabId: TabId, x: z.number().int().min(0).max(20_000), y: z.number().int().min(0).max(20_000) })
     .strict(),
   'settings:get': Empty,
-  'app:openPage': z.object({ page: z.enum(['newtab', 'history', 'bookmarks', 'downloads', 'settings']) }).strict(),
+  'app:openPage': z.object({ page: z.enum(['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'vault']) }).strict(),
   'bookmarks:toggleCurrent': TabRef,
   'suggest:query': z
     .object({ text: z.string().max(512), anchor: z.object({ x: z.number().min(0).max(20_000), y: z.number().min(0).max(20_000), width: z.number().min(50).max(4000) }).strict() })
@@ -72,8 +75,8 @@ export const invokeSchemas = {
 
   'bookmarks:list': Empty,
   'bookmarks:search': z.object({ text: z.string().max(256) }).strict(),
-  'bookmarks:add': z.object({ url: Url, title: z.string().max(1024).optional(), folderId: Id.nullable().optional() }).strict(),
-  'bookmarks:update': z.object({ id: Id, title: z.string().max(1024).optional(), url: Url.optional(), folderId: Id.nullable().optional() }).strict(),
+  'bookmarks:add': z.object({ url: Url, title: z.string().max(1024).optional(), folderId: Id.nullable().optional(), scope: z.enum(['all', 'workspace']).optional() }).strict(),
+  'bookmarks:update': z.object({ id: Id, title: z.string().max(1024).optional(), url: Url.optional(), folderId: Id.nullable().optional(), scope: z.enum(['all', 'workspace']).optional() }).strict(),
   'bookmarks:remove': z.object({ id: Id }).strict(),
   'bookmarks:createFolder': z.object({ name: z.string().min(1).max(256), parentId: Id.nullable().optional() }).strict(),
   'bookmarks:renameFolder': z.object({ id: Id, name: z.string().min(1).max(256) }).strict(),
@@ -104,6 +107,9 @@ export const invokeSchemas = {
     z.object({ type: z.literal('shield-open-settings') }).strict(),
     z.object({ type: z.literal('shield-allow-popups') }).strict(),
     z.object({ type: z.literal('permission-answer'), id: z.string().min(1).max(32), decision: z.enum(['allow', 'deny']), remember: z.boolean() }).strict(),
+    z.object({ type: z.literal('login-save'), id: z.string().min(1).max(32), masterPassword: z.string().max(1024).optional() }).strict(),
+    z.object({ type: z.literal('login-never'), id: z.string().min(1).max(32) }).strict(),
+    z.object({ type: z.literal('login-dismiss'), id: z.string().min(1).max(32) }).strict(),
     z.object({ type: z.literal('close') }).strict(),
   ]),
 
@@ -131,6 +137,79 @@ export const invokeSchemas = {
   'permissions:revoke': z.object({ origin: z.string().min(1).max(300), permission: z.enum(PERMISSION_KINDS) }).strict(),
   'permissions:revokeOrigin': z.object({ origin: z.string().min(1).max(300) }).strict(),
   'permissions:clearAll': Empty,
+
+  'workspaces:chromeGet': Empty,
+  'workspaces:chromeSwitch': z.object({ id: Id }).strict(),
+  'workspaces:chromeManage': Empty,
+  'workspaces:openMenu': z.object({ x: z.number().int().min(0).max(20_000), y: z.number().int().min(0).max(20_000) }).strict(),
+  'vault:openMenu': z.object({ x: z.number().int().min(0).max(20_000), y: z.number().int().min(0).max(20_000) }).strict(),
+
+  'workspaces:list': Empty,
+  'workspaces:activate': z.object({ id: Id }).strict(),
+  'workspaces:create': z
+    .object({
+      name: z.string().min(1).max(WORKSPACE_NAME_MAX * 2),
+      icon: z.enum(WORKSPACE_ICONS),
+      color: z.enum(WORKSPACE_COLORS),
+      isolated: z.boolean().optional(),
+      searchEngineId: Id.nullable().optional(),
+    })
+    .strict(),
+  'workspaces:update': z
+    .object({
+      id: Id,
+      name: z.string().min(1).max(WORKSPACE_NAME_MAX * 2).optional(),
+      icon: z.enum(WORKSPACE_ICONS).optional(),
+      color: z.enum(WORKSPACE_COLORS).optional(),
+      searchEngineId: Id.nullable().optional(),
+    })
+    .strict(),
+  'workspaces:setIsolated': z.object({ id: Id, isolated: z.boolean(), confirmed: z.boolean().optional() }).strict(),
+  'workspaces:delete': z
+    .object({ id: Id, confirmed: z.literal(true), mode: z.enum(['move', 'delete']), targetId: Id.optional() })
+    .strict()
+    .refine((v) => v.mode === 'delete' || !!v.targetId, { message: 'Choose where to move the data' }),
+
+  'vault:status': Empty,
+  'vault:setup': z.object({ masterPassword: Secret }).strict(),
+  'vault:unlock': z.object({ masterPassword: Secret }).strict(),
+  'vault:lock': Empty,
+  'vault:recover': z.object({ recoveryKey: z.string().min(1).max(128), newMasterPassword: Secret }).strict(),
+  'vault:changePassword': z.object({ oldPassword: Secret, newPassword: Secret }).strict(),
+  'vault:newRecoveryKey': z.object({ masterPassword: Secret }).strict(),
+  'vault:list': z.object({ query: z.string().max(256).optional() }).strict(),
+  'vault:reveal': z.object({ id: Id }).strict(),
+  'vault:save': z
+    .object({
+      id: Id.optional(),
+      origin: z.string().min(1).max(2048),
+      title: z.string().max(200),
+      username: z.string().max(320),
+      password: z.string().min(1).max(1024),
+      notes: z.string().max(10_000),
+    })
+    .strict(),
+  'vault:delete': z.object({ id: Id }).strict(),
+  'vault:copy': z.object({ id: Id, field: z.enum(['password', 'username']) }).strict(),
+  'vault:generate': z
+    .object({
+      length: z.number().int().min(8).max(128),
+      lower: z.boolean(),
+      upper: z.boolean(),
+      digits: z.boolean(),
+      symbols: z.boolean(),
+      avoidAmbiguous: z.boolean(),
+    })
+    .strict(),
+  'vault:touch': Empty,
+  'vault:setSettings': z.object({ autoLockMinutes: z.union([z.literal(0), z.literal(1), z.literal(5), z.literal(15), z.literal(30), z.literal(60)]) }).strict(),
+  'vault:removeNeverSave': z.object({ origin: z.string().min(1).max(300) }).strict(),
+  'vault:importPick': z.object({ kind: z.enum(['csv', 'dvvault']), passphrase: Secret.optional() }).strict(),
+  'vault:importCommit': z.object({ token: z.string().min(1).max(64) }).strict(),
+  'vault:importCancel': z.object({ token: z.string().min(1).max(64) }).strict(),
+  'vault:exportEncrypted': z.object({ masterPassword: Secret, passphrase: Secret }).strict(),
+  'vault:exportCsv': z.object({ masterPassword: Secret }).strict(),
+  'vault:wipe': z.object({ confirm: z.literal('DELETE') }).strict(),
 } as const satisfies Record<InvokeChannel, z.ZodType>;
 
 export type InvokeRequest<C extends InvokeChannel> = z.infer<(typeof invokeSchemas)[C]>;

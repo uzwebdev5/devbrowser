@@ -47,6 +47,7 @@ export default defineConfig({
           bookmarks: resolve(__dirname, 'src/bookmarks.html'),
           downloads: resolve(__dirname, 'src/downloads.html'),
           settings: resolve(__dirname, 'src/settings.html'),
+          vault: resolve(__dirname, 'src/vault.html'),
         },
       },
     },

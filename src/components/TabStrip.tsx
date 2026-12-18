@@ -2,6 +2,7 @@ import { Globe, Loader2, Pin, Plus, X } from 'lucide-react';
 import { useState, type DragEvent, type MouseEvent } from 'react';
 import type { TabDto } from '../../shared/browser/types';
 import { useBrowserStore } from '../stores/browser-store';
+import { WorkspaceBadge } from './workspace-icons';
 
 function tabLabel(tab: TabDto): string {
   if (tab.title) return tab.title;
@@ -33,6 +34,7 @@ export function TabStrip() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
   const api = window.devbrowser;
+  const activeWorkspace = useBrowserStore((s) => s.workspaces.workspaces.find((w) => w.id === s.workspaces.activeId));
 
   const report = (p: Promise<unknown>): void => {
     p.catch((e: unknown) => console.error(e instanceof Error ? e.message : e));
@@ -69,6 +71,24 @@ export function TabStrip() {
 
   return (
     <div className="flex min-w-0 flex-1 items-end gap-0.5 pl-2" role="tablist" aria-label="Tabs">
+      {activeWorkspace && (
+        <button
+          type="button"
+          aria-label={`Workspace: ${activeWorkspace.name}. Click to switch (Ctrl+Shift+1-9)`}
+          title={`Workspace: ${activeWorkspace.name}${activeWorkspace.isolated ? ' (isolated session)' : ''}\nClick to switch workspace`}
+          data-testid="workspace-switcher"
+          data-workspace-id={activeWorkspace.id}
+          data-workspace-name={activeWorkspace.name}
+          className="no-drag mb-0.5 mr-1 flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-[12px] text-fg hover:bg-hover"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            report(api.workspaces.openMenu(r.left, r.bottom + 2));
+          }}
+        >
+          <WorkspaceBadge icon={activeWorkspace.icon} color={activeWorkspace.color} size={16} />
+          <span className="max-w-[96px] truncate">{activeWorkspace.name}</span>
+        </button>
+      )}
       {tabs.map((tab, index) => {
         const active = tab.id === activeId;
         const dropping = overIndex === index && dragId !== null && dragId !== tab.id;

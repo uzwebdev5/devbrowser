@@ -1,5 +1,6 @@
 /** DTOs for the privacy features (DevShield, permissions, privacy settings). No runtime dependencies. */
 import type { PermissionKind, PermissionSetting } from './permissions';
+import type { SaveLoginPromptState } from '../vault/types';
 
 export const BLOCK_CATEGORIES = ['ad', 'tracker', 'malicious', 'custom'] as const;
 export type BlockCategory = (typeof BLOCK_CATEGORIES)[number];
@@ -98,13 +99,19 @@ export interface PermissionPromptState {
   queued: number;
 }
 
-export type PanelState = { kind: 'shield'; shield: ShieldPopupState } | { kind: 'permission'; prompt: PermissionPromptState };
+export type PanelState =
+  | { kind: 'shield'; shield: ShieldPopupState }
+  | { kind: 'permission'; prompt: PermissionPromptState }
+  | { kind: 'save-login'; login: SaveLoginPromptState };
 
 export type PanelAction =
   | { type: 'shield-set-site'; enabled: boolean }
   | { type: 'shield-open-settings' }
   | { type: 'shield-allow-popups' }
   | { type: 'permission-answer'; id: string; decision: 'allow' | 'deny'; remember: boolean }
+  | { type: 'login-save'; id: string; masterPassword?: string }
+  | { type: 'login-never'; id: string }
+  | { type: 'login-dismiss'; id: string }
   | { type: 'close' };
 
 export const PRIVACY_LIMITS = {

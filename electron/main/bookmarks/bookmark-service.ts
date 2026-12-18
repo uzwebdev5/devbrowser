@@ -18,7 +18,13 @@ export class BookmarkService {
   constructor(
     private readonly repo: BookmarkRepository,
     private readonly tx: Tx,
+    /** Active workspace id (null = no workspace concept, e.g. tests: everything is global). */
+    private readonly activeWorkspace: () => string | null = () => null,
   ) {}
+
+  private scopeId(scope: 'all' | 'workspace' | undefined): string | null {
+    return (scope ?? 'workspace') === 'all' ? null : this.activeWorkspace();
+  }
 
   list(): { folders: BookmarkFolder[]; bookmarks: Bookmark[] } {
     return { folders: this.repo.listFolders(), bookmarks: this.repo.listAll() };
@@ -42,12 +48,13 @@ export class BookmarkService {
     return this.findByUrl(url) !== undefined;
   }
 
-  add(input: { url: string; title?: string; folderId?: string | null }): Bookmark {
+  /** `scope` 'workspace' (default) = only the active workspace sees it; 'all' = every workspace. */
+  add(input: { url: string; title?: string; folderId?: string | null; scope?: 'all' | 'workspace' }): Bookmark {
     const url = normalizeBookmarkUrl(input.url);
     if (!url) throw new AppError('INVALID', 'Only http(s) pages can be bookmarked');
     const folderId = input.folderId ?? null;
     if (folderId !== null && !this.repo.findFolder(folderId)) throw new AppError('NOT_FOUND', 'Folder not found');
-    const b = this.repo.insert({ folderId, url, title: cleanTitle(input.title, url) });
+    const b = this.repo.insert({ folderId, url, title: cleanTitle(input.title, url), workspaceId: this.scopeId(input.scope) });
     this.emit();
     return b;
   }
@@ -71,8 +78,9 @@ export class BookmarkService {
     return { bookmarked: true, bookmark: this.add({ url: n, title }) };
   }
 
-  update(id: string, patch: { title?: string; url?: string; folderId?: string | null }): Bookmark {
-    const next: { title?: string; url?: string; folderId?: string | null } = {};
+  update(id: string, patch: { title?: string; url?: string; folderId?: string | null; scope?: 'all' | 'workspace' }): Bookmark {
+    const next: { title?: string; url?: string; folderId?: string | null; workspaceId?: string | null } = {};
+    if (patch.scope !== undefined) next.workspaceId = this.scopeId(patch.scope);
     if (patch.title !== undefined) next.title = cleanTitle(patch.title, patch.url ?? this.repo.findById(id)?.url ?? '');
     if (patch.url !== undefined) {
       const url = normalizeBookmarkUrl(patch.url);

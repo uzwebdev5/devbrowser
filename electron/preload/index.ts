@@ -42,6 +42,13 @@ const api: DevBrowserApi = {
   },
   settings: { get: () => call('settings:get') },
   app: { openPage: (page) => call('app:openPage', { page }) },
+  workspaces: {
+    get: () => call('workspaces:chromeGet'),
+    switch: (id) => call('workspaces:chromeSwitch', { id }),
+    manage: () => call('workspaces:chromeManage'),
+    openMenu: (x, y) => call('workspaces:openMenu', { x: Math.round(x), y: Math.round(y) }),
+  },
+  vault: { openMenu: (x, y) => call('vault:openMenu', { x: Math.round(x), y: Math.round(y) }) },
   bookmarks: { toggleCurrent: (tabId) => call('bookmarks:toggleCurrent', { tabId }) },
   suggest: {
     query: (text, a) => call('suggest:query', { text, anchor: { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(a.width) } }),

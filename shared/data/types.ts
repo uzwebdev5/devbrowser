@@ -1,6 +1,6 @@
 /** Domain types for persisted browser data. Shared by main, preload and internal pages; no runtime dependencies. */
 
-/** Phase 1 has no workspace UI; everything lives in the seeded default workspace (migration 0001). */
+/** Id of the seeded workspace (the initial default). Later phases look the real default/active one up. */
 export const DEFAULT_WORKSPACE_ID = 'ws-personal';
 export const MAIN_WINDOW_ID = 'main';
 
@@ -16,6 +16,8 @@ export interface BookmarkFolder {
 export interface Bookmark {
   id: string;
   folderId: string | null;
+  /** null = shown in every workspace; otherwise only in this workspace. */
+  workspaceId: string | null;
   url: string;
   title: string;
   faviconUrl: string | null;

@@ -3,6 +3,7 @@ import { StrictMode, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { SpeedDialEntry } from '../../../shared/schemas/settings';
 import { SPEED_DIAL_MAX } from '../../../shared/schemas/settings';
+import { WorkspaceBadge } from '../../components/workspace-icons';
 import { ErrorNote, SiteTile, cleanError, hostOf, inputClass, useLoader } from '../common/ui';
 
 const api = window.devbrowserPage.newtab;
@@ -40,6 +41,36 @@ function Logo() {
       </svg>
       <span className="text-3xl font-semibold tracking-tight">DevBrowser</span>
     </div>
+  );
+}
+
+function WorkspaceSelector() {
+  const { data } = useLoader(() => window.devbrowserPage.workspaces.list());
+  const [error, setError] = useState<string | null>(null);
+  if (!data || data.workspaces.length === 0) return null;
+  return (
+    <nav aria-label="Workspaces" className="flex max-w-3xl flex-wrap items-center justify-center gap-2" data-testid="newtab-workspaces">
+      {data.workspaces.map((w) => {
+        const active = w.id === data.activeId;
+        return (
+          <button
+            key={w.id}
+            type="button"
+            data-testid="newtab-workspace"
+            data-workspace-id={w.id}
+            data-active={active ? 'true' : 'false'}
+            aria-pressed={active}
+            title={active ? `${w.name} (current workspace)` : `Switch to ${w.name}`}
+            onClick={() => window.devbrowserPage.workspaces.activate(w.id).catch((e: unknown) => setError(cleanError(e)))}
+            className={`flex items-center gap-2 rounded-full border px-3 py-1 text-[13px] ${active ? 'border-primary bg-hover font-semibold' : 'border-line hover:bg-hover'}`}
+          >
+            <WorkspaceBadge icon={w.icon} color={w.color} size={14} />
+            {w.name}
+          </button>
+        );
+      })}
+      {error && <span className="w-full text-center text-[12px] text-danger">{error}</span>}
+    </nav>
   );
 }
 
@@ -95,6 +126,7 @@ function NewTab() {
   return (
     <div className="relative h-full overflow-auto bg-bg text-fg select-text" style={bg ? { backgroundImage: `url("${bg}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined} data-testid="newtab" data-has-background={bg ? 'true' : 'false'}>
       <div className={`flex min-h-full flex-col items-center gap-7 px-6 py-10 ${bg ? 'bg-black/45 text-white' : ''}`}>
+        <WorkspaceSelector />
         <Clock />
         <Logo />
         <form onSubmit={search} className="flex w-full max-w-xl items-center gap-2 rounded-full border border-line bg-elevated px-4 text-fg shadow-lg focus-within:border-primary">

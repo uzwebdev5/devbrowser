@@ -166,6 +166,11 @@ export class TabState {
     return this.closed.length > 0;
   }
 
+  /** Forgets the reopen-closed-tab stack (a workspace switch must not reopen tabs of another workspace). */
+  clearClosed(): void {
+    this.closed = [];
+  }
+
   popClosed(): ClosedTabRecord | undefined {
     return this.closed.pop();
   }

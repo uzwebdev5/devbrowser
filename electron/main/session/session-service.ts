@@ -1,4 +1,4 @@
-import type { SessionRepository } from '../../../database/repositories';
+import type { SessionRepository, WorkspaceRepository } from '../../../database/repositories';
 import type { TabDto } from '../../../shared/browser/types';
 import { isAllowedUserNavigation } from '../../../shared/address-bar/url-policy';
 import { isIncognitoPartition } from '../../../shared/data/partition';
@@ -40,17 +40,39 @@ export class SessionService {
   constructor(
     private readonly repo: SessionRepository,
     private readonly partition: string,
+    /** Active workspace id: the crash-recovery snapshot is stored under it. */
+    private readonly workspaceId: () => string = () => DEFAULT_WORKSPACE_ID,
+    /** Optional per-workspace saved tab sets (workspace_tabs), kept in step with every snapshot. */
+    private readonly workspaces?: Pick<WorkspaceRepository, 'loadTabs' | 'replaceTabs'>,
   ) {}
 
   /** Never writes for an incognito (non-persistent) partition. Returns whether a snapshot was written. */
   save(tabs: readonly TabDto[], activeId: string | null): boolean {
     if (isIncognitoPartition(this.partition)) return false;
-    this.repo.replaceOpenTabs(MAIN_WINDOW_ID, DEFAULT_WORKSPACE_ID, toSavedTabs(tabs, activeId));
+    const ws = this.workspaceId();
+    const saved = toSavedTabs(tabs, activeId);
+    this.repo.replaceOpenTabs(MAIN_WINDOW_ID, ws, saved);
+    this.workspaces?.replaceTabs(ws, saved);
     return true;
   }
 
+  /** Saves the tab set of a workspace that is being left (not the debounced snapshot path). */
+  saveWorkspace(workspaceId: string, tabs: readonly TabDto[], activeId: string | null): void {
+    if (isIncognitoPartition(this.partition)) return;
+    this.workspaces?.replaceTabs(workspaceId, toSavedTabs(tabs, activeId));
+  }
+
+  /** Startup: the saved set of the active workspace, else the crash-recovery snapshot of that workspace. */
   load(): RestorePlan {
-    return planRestore(this.repo.loadOpenTabs(MAIN_WINDOW_ID));
+    const ws = this.workspaceId();
+    const own = this.workspaces?.loadTabs(ws) ?? [];
+    if (own.length > 0) return planRestore(own);
+    return planRestore(this.repo.loadOpenTabs(MAIN_WINDOW_ID, ws));
+  }
+
+  /** Restore plan for another workspace (switching). */
+  loadWorkspace(workspaceId: string): RestorePlan {
+    return planRestore(this.workspaces?.loadTabs(workspaceId) ?? []);
   }
 }
 

@@ -2,6 +2,7 @@ import { contextBridge } from 'electron';
 import type { PageApi, PageEventPayloads } from '../../shared/ipc/api';
 import { PAGE_HOSTS, pageEventChannelSet } from '../../shared/ipc/channels';
 import { call, subscribe } from './call';
+import './autofill';
 
 /**
  * Preload of every tab view. Tabs show untrusted web content, so NOTHING is exposed unless this document is one
@@ -79,6 +80,38 @@ if (isInternalPage) {
       revoke: (origin, permission) => call('permissions:revoke', { origin, permission }),
       revokeOrigin: (origin) => call('permissions:revokeOrigin', { origin }),
       clearAll: () => call('permissions:clearAll'),
+    },
+    workspaces: {
+      list: () => call('workspaces:list'),
+      activate: (id) => call('workspaces:activate', { id }),
+      create: (w) => call('workspaces:create', w),
+      update: (w) => call('workspaces:update', w),
+      setIsolated: (id, isolated, confirmed) => call('workspaces:setIsolated', { id, isolated, ...(confirmed !== undefined ? { confirmed } : {}) }),
+      delete: (req) => call('workspaces:delete', { ...req, confirmed: true }),
+    },
+    vault: {
+      status: () => call('vault:status'),
+      setup: (masterPassword) => call('vault:setup', { masterPassword }),
+      unlock: (masterPassword) => call('vault:unlock', { masterPassword }),
+      lock: () => call('vault:lock'),
+      recover: (recoveryKey, newMasterPassword) => call('vault:recover', { recoveryKey, newMasterPassword }),
+      changePassword: (oldPassword, newPassword) => call('vault:changePassword', { oldPassword, newPassword }),
+      newRecoveryKey: (masterPassword) => call('vault:newRecoveryKey', { masterPassword }),
+      list: (query) => call('vault:list', query !== undefined ? { query } : {}),
+      reveal: (id) => call('vault:reveal', { id }),
+      save: (e) => call('vault:save', e),
+      delete: (id) => call('vault:delete', { id }),
+      copy: (id, field) => call('vault:copy', { id, field }),
+      generate: (o) => call('vault:generate', o),
+      touch: () => call('vault:touch'),
+      setSettings: (s) => call('vault:setSettings', s),
+      removeNeverSave: (origin) => call('vault:removeNeverSave', { origin }),
+      importPick: (kind, passphrase) => call('vault:importPick', { kind, ...(passphrase !== undefined ? { passphrase } : {}) }),
+      importCommit: (token) => call('vault:importCommit', { token }),
+      importCancel: (token) => call('vault:importCancel', { token }),
+      exportEncrypted: (masterPassword, passphrase) => call('vault:exportEncrypted', { masterPassword, passphrase }),
+      exportCsv: (masterPassword) => call('vault:exportCsv', { masterPassword }),
+      wipe: () => call('vault:wipe', { confirm: 'DELETE' }),
     },
     on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void {
       return subscribe(pageEventChannelSet, event, callback);

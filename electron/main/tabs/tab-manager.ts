@@ -75,20 +75,57 @@ export class TabManager {
   private emitScheduled = false;
   private readonly popupTimes: number[] = [];
 
+  private readonly hookedSessions = new WeakSet<Session>();
+
   constructor(
-    private readonly session: Session,
+    /** Session new tabs are created in. Replaced by `replaceAll` when the active workspace changes. */
+    private session: Session,
     private readonly host: TabHost,
     /** Electron partition of `session`; non-persistent partitions are incognito (no history). */
-    private readonly partition: string,
+    private partition: string,
     /** Preload for tab views; exposes the page API only on our own internal pages. */
     private readonly pagePreloadPath: string,
   ) {
-    // A navigation that becomes a download (or whose download is cancelled) fails with a network-ish error code;
-    // remember the URL so did-fail-load can ignore it.
+    this.hookSession(session);
+  }
+
+  /**
+   * A navigation that becomes a download (or whose download is cancelled) fails with a network-ish error code;
+   * remember the URL so did-fail-load can ignore it. Once per session (workspaces may use several).
+   */
+  private hookSession(session: Session): void {
+    if (this.hookedSessions.has(session)) return;
+    this.hookedSessions.add(session);
     session.on('will-download', (_e, item, wc) => {
       const id = wc ? this.tabIdForWebContents(wc) : null;
       if (id) this.runtimes.get(id)?.downloadUrls.add(item.getURL());
     });
+  }
+
+  /** Partition new tabs currently use (workspace switching, tests). */
+  get currentPartition(): string {
+    return this.partition;
+  }
+
+  /**
+   * Workspace switch: closes EVERY tab (their views are destroyed; no reopen record), points new tabs at
+   * `ctx` and restores `plan` lazily (only the active tab loads now). With an empty plan one New Tab opens.
+   */
+  replaceAll(ctx: { session: Session; partition: string }, plan: { tabs: readonly SavedTab[]; activeIndex: number }): void {
+    for (const id of this.state.ids()) {
+      this.state.close(id, { remember: false });
+      this.destroyView(id);
+    }
+    this.state.clearClosed();
+    this.session = ctx.session;
+    this.partition = ctx.partition;
+    this.hookSession(ctx.session);
+    if (!this.restore(plan.tabs, plan.activeIndex)) this.create({ activate: true });
+  }
+
+  /** All tabs' saved form (workspace save, session snapshot). */
+  tabCount(): number {
+    return this.state.size;
   }
 
   // ---------- queries ----------
@@ -102,6 +139,12 @@ export class TabManager {
         return { ...t, bookmarked: this.host.isBookmarked(t.url), blocked: shield.blocked, shieldOn: shield.on };
       }),
     };
+  }
+
+  /** The tab's webContents (null if gone). Used by DevVault to reach the top frame. */
+  webContentsFor(id: string): WebContents | null {
+    const wc = this.runtimes.get(id)?.view.webContents;
+    return wc && !wc.isDestroyed() ? wc : null;
   }
 
   /** webContents id of a tab's view (DevShield and permission prompts are keyed by it). */
@@ -310,7 +353,7 @@ export class TabManager {
   }
 
   /** Opens devbrowser://<page> in a tab: focuses an existing one, otherwise creates it. */
-  openInternal(page: 'newtab' | 'history' | 'bookmarks' | 'downloads' | 'settings', path = ''): void {
+  openInternal(page: 'newtab' | 'history' | 'bookmarks' | 'downloads' | 'settings' | 'vault', path = ''): void {
     const url = `devbrowser://${page}${path}`;
     if (page !== 'newtab') {
       const existing = this.state.snapshot().tabs.find((t) => t.url === url || t.url === `${url}/` || (page === 'settings' && t.url.startsWith('devbrowser://settings')));

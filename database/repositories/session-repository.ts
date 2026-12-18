@@ -6,7 +6,7 @@ import type { SavedTab } from '../../shared/data/types';
 export interface SessionRepository {
   /** Atomically replaces the `open` snapshot of a window (delete + insert in one transaction). */
   replaceOpenTabs(windowId: string, workspaceId: string, tabs: readonly SavedTab[]): void;
-  loadOpenTabs(windowId: string): SavedTab[];
+  loadOpenTabs(windowId: string, workspaceId?: string): SavedTab[];
 }
 
 interface Row {
@@ -43,10 +43,16 @@ export class SqliteSessionRepository implements SessionRepository {
     );
   }
 
-  loadOpenTabs(windowId: string): SavedTab[] {
-    const rows = this.db
-      .prepare("SELECT url, title, favicon_url, pinned, position, is_active, zoom_level FROM tabs WHERE window_id = ? AND state = 'open' ORDER BY position")
-      .all(windowId) as Row[];
+  loadOpenTabs(windowId: string, workspaceId?: string): SavedTab[] {
+    const rows = (
+      workspaceId === undefined
+        ? this.db
+            .prepare("SELECT url, title, favicon_url, pinned, position, is_active, zoom_level FROM tabs WHERE window_id = ? AND state = 'open' ORDER BY position")
+            .all(windowId)
+        : this.db
+            .prepare("SELECT url, title, favicon_url, pinned, position, is_active, zoom_level FROM tabs WHERE window_id = ? AND workspace_id = ? AND state = 'open' ORDER BY position")
+            .all(windowId, workspaceId)
+    ) as Row[];
     return rows.map((r) => ({
       url: r.url,
       title: r.title,

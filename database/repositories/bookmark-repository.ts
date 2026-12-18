@@ -8,8 +8,11 @@ export interface NewBookmark {
   url: string;
   title: string;
   faviconUrl?: string | null;
+  /** null/undefined = visible in every workspace; an id = only in that workspace. */
+  workspaceId?: string | null;
 }
 export interface BookmarkPatch {
+  workspaceId?: string | null;
   folderId?: string | null;
   url?: string;
   title?: string;
@@ -45,6 +48,7 @@ export interface BookmarkRepository {
 interface BRow {
   id: string;
   folder_id: string | null;
+  workspace_id: string | null;
   url: string;
   title: string;
   favicon_url: string | null;
@@ -64,6 +68,7 @@ interface FRow {
 const mapB = (r: BRow): Bookmark => ({
   id: r.id,
   folderId: r.folder_id,
+  workspaceId: r.workspace_id,
   url: r.url,
   title: r.title,
   faviconUrl: r.favicon_url,
@@ -80,12 +85,23 @@ const mapF = (r: FRow): BookmarkFolder => ({
   updatedAt: r.updated_at,
 });
 
-/** Phase 1: bookmarks are shared across workspaces (`workspace_id` NULL). */
+/**
+ * Bookmarks have a scope: `workspace_id` NULL = visible in every workspace, otherwise only in that workspace.
+ * Folders are always shared (NULL). Reads are filtered to what the ACTIVE workspace may see (`activeWorkspace`);
+ * with a null provider (tests, Phase 1 behaviour) nothing is filtered.
+ */
 export class SqliteBookmarkRepository implements BookmarkRepository {
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
+    private readonly activeWorkspace: () => string | null = () => null,
   ) {}
+
+  /** SQL fragment + params restricting rows to those visible in the active workspace. */
+  private vis(prefix = ''): { sql: string; params: unknown[] } {
+    const ws = this.activeWorkspace();
+    return ws === null ? { sql: '1=1', params: [] } : { sql: `(${prefix}workspace_id IS NULL OR ${prefix}workspace_id = ?)`, params: [ws] };
+  }
 
   private nextPosition(folderId: string | null): number {
     const r = this.db
@@ -103,8 +119,8 @@ export class SqliteBookmarkRepository implements BookmarkRepository {
     const id = newId(ts);
     guard(() =>
       this.db
-        .prepare('INSERT INTO bookmarks (id, workspace_id, folder_id, url, title, favicon_url, position, created_at, updated_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, b.folderId, b.url, b.title, b.faviconUrl ?? null, this.nextPosition(b.folderId), ts, ts),
+        .prepare('INSERT INTO bookmarks (id, workspace_id, folder_id, url, title, favicon_url, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, b.workspaceId ?? null, b.folderId, b.url, b.title, b.faviconUrl ?? null, this.nextPosition(b.folderId), ts, ts),
     );
     return this.mustFind(id);
   }
@@ -122,12 +138,13 @@ export class SqliteBookmarkRepository implements BookmarkRepository {
       url: patch.url ?? cur.url,
       title: patch.title ?? cur.title,
       faviconUrl: patch.faviconUrl === undefined ? cur.faviconUrl : patch.faviconUrl,
+      workspaceId: patch.workspaceId === undefined ? cur.workspaceId : patch.workspaceId,
       position: patch.position ?? (patch.folderId !== undefined && patch.folderId !== cur.folderId ? this.nextPosition(patch.folderId) : cur.position),
     };
     guard(() =>
       this.db
-        .prepare('UPDATE bookmarks SET folder_id = ?, url = ?, title = ?, favicon_url = ?, position = ?, updated_at = ? WHERE id = ?')
-        .run(next.folderId, next.url, next.title, next.faviconUrl, next.position, this.now(), id),
+        .prepare('UPDATE bookmarks SET folder_id = ?, url = ?, title = ?, favicon_url = ?, position = ?, workspace_id = ?, updated_at = ? WHERE id = ?')
+        .run(next.folderId, next.url, next.title, next.faviconUrl, next.position, next.workspaceId, this.now(), id),
     );
     return this.mustFind(id);
   }
@@ -142,33 +159,39 @@ export class SqliteBookmarkRepository implements BookmarkRepository {
   }
 
   findByUrl(url: string): Bookmark | undefined {
-    const r = this.db.prepare('SELECT * FROM bookmarks WHERE url = ? ORDER BY created_at LIMIT 1').get(url) as BRow | undefined;
+    const v = this.vis();
+    const r = this.db.prepare(`SELECT * FROM bookmarks WHERE url = ? AND ${v.sql} ORDER BY created_at LIMIT 1`).get(url, ...v.params) as BRow | undefined;
     return r ? mapB(r) : undefined;
   }
 
   list(folderId: string | null): Bookmark[] {
-    return (this.db.prepare('SELECT * FROM bookmarks WHERE folder_id IS ? ORDER BY position, created_at').all(folderId) as BRow[]).map(mapB);
+    const v = this.vis();
+    return (this.db.prepare(`SELECT * FROM bookmarks WHERE folder_id IS ? AND ${v.sql} ORDER BY position, created_at`).all(folderId, ...v.params) as BRow[]).map(mapB);
   }
 
   listAll(): Bookmark[] {
-    return (this.db.prepare('SELECT * FROM bookmarks ORDER BY position, created_at').all() as BRow[]).map(mapB);
+    const v = this.vis();
+    return (this.db.prepare(`SELECT * FROM bookmarks WHERE ${v.sql} ORDER BY position, created_at`).all(...v.params) as BRow[]).map(mapB);
   }
 
   search(text: string, limit: number): Bookmark[] {
     const p = likePattern(text);
+    const v = this.vis();
     return (
       this.db
-        .prepare("SELECT * FROM bookmarks WHERE title LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\' ORDER BY updated_at DESC LIMIT ?")
-        .all(p, p, limit) as BRow[]
+        .prepare(`SELECT * FROM bookmarks WHERE (title LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\') AND ${v.sql} ORDER BY updated_at DESC LIMIT ?`)
+        .all(p, p, ...v.params, limit) as BRow[]
     ).map(mapB);
   }
 
   recent(limit: number): Bookmark[] {
-    return (this.db.prepare('SELECT * FROM bookmarks ORDER BY created_at DESC LIMIT ?').all(limit) as BRow[]).map(mapB);
+    const v = this.vis();
+    return (this.db.prepare(`SELECT * FROM bookmarks WHERE ${v.sql} ORDER BY created_at DESC LIMIT ?`).all(...v.params, limit) as BRow[]).map(mapB);
   }
 
   count(): number {
-    return (this.db.prepare('SELECT COUNT(*) AS c FROM bookmarks').get() as { c: number }).c;
+    const v = this.vis();
+    return (this.db.prepare(`SELECT COUNT(*) AS c FROM bookmarks WHERE ${v.sql}`).get(...v.params) as { c: number }).c;
   }
 
   // ---- folders ----

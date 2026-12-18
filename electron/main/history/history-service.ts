@@ -28,6 +28,8 @@ export class HistoryService {
   constructor(
     private readonly repo: HistoryRepository,
     private readonly now: () => number = Date.now,
+    /** Workspace new visits are attributed to (history stays one global list; this only keeps the FK valid). */
+    private readonly workspaceId: () => string = () => DEFAULT_WORKSPACE_ID,
   ) {}
 
   /**
@@ -40,7 +42,7 @@ export class HistoryService {
     if (!n) return null;
     const title = v.title && v.title.trim() ? v.title.trim().slice(0, 1024) : null;
     const entry = this.repo.insert({
-      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceId: this.workspaceId(),
       url: n.url,
       host: n.host,
       title,

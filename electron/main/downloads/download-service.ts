@@ -44,6 +44,8 @@ export interface DownloadDeps {
   onChange?: () => void;
   /** "Ask where to save each download" setting (default off: save straight into the downloads folder). */
   askWhere?: () => boolean;
+  /** Id of the workspace new downloads are attributed to (default: the seeded one). */
+  workspaceId?: () => string;
 }
 
 const DB_WRITE_INTERVAL_MS = 2000;
@@ -115,7 +117,7 @@ export class DownloadService {
       startedAt: started,
     };
     const record: DownloadRecord = opts.persistent
-      ? this.d.repo.insert(base, DEFAULT_WORKSPACE_ID)
+      ? this.d.repo.insert(base, this.d.workspaceId?.() ?? DEFAULT_WORKSPACE_ID)
       : { ...base, id: newId(started), completedAt: null };
     if (!opts.persistent) this.memoryOnly.set(record.id, record);
     const entry: Live = { record, item, persistent: opts.persistent, lastWrite: started };
@@ -176,7 +178,7 @@ export class DownloadService {
       lastModified: null,
       startedAt,
     };
-    if (persistent) this.d.repo.insert(failed, DEFAULT_WORKSPACE_ID);
+    if (persistent) this.d.repo.insert(failed, this.d.workspaceId?.() ?? DEFAULT_WORKSPACE_ID);
     else this.memoryOnly.set(newId(startedAt), { ...failed, id: newId(startedAt), completedAt: null });
     this.emit(true);
   }

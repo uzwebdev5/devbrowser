@@ -2,12 +2,14 @@ import { StrictMode, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PERMISSION_LABELS, type PermissionKind } from '../../../shared/privacy/permissions';
 import type { ClearDataRequest, FilterListDto, PermissionEntryDto, PrivacySettingsDto, ShieldSettingsDto } from '../../../shared/privacy/types';
+import { Workspaces } from './workspaces';
 import { Btn, ErrorNote, cleanError, inputClass, useLoader } from '../common/ui';
 
-type Route = '/privacy' | '/permissions';
+type Route = '/privacy' | '/permissions' | '/workspaces';
 
 function routeFromPath(path: string): Route {
-  return path.replace(/\/+$/, '') === '/permissions' ? '/permissions' : '/privacy';
+  const p = path.replace(/\/+$/, '');
+  return p === '/permissions' ? '/permissions' : p === '/workspaces' ? '/workspaces' : '/privacy';
 }
 
 function Switch({ on, onChange, label, testId }: { on: boolean; onChange: (v: boolean) => void; label: string; testId?: string }) {
@@ -420,12 +422,20 @@ function Settings() {
         <h1 className="mb-3 px-3 text-lg font-semibold" data-testid="page-title">
           Settings
         </h1>
+        {item('/workspaces', 'Workspaces', 'nav-workspaces')}
         {item('/privacy', 'Privacy and security', 'nav-privacy')}
         {item('/permissions', 'Site permissions', 'nav-permissions')}
       </nav>
       <main className="min-w-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-3xl px-6 py-6">
-          {route === '/privacy' ? (
+          {route === '/workspaces' ? (
+            <>
+              <h2 className="mb-4 text-xl font-semibold" data-testid="route-title">
+                Workspaces
+              </h2>
+              <Workspaces />
+            </>
+          ) : route === '/privacy' ? (
             <>
               <h2 className="mb-4 text-xl font-semibold" data-testid="route-title">
                 Privacy and security

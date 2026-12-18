@@ -7,6 +7,8 @@ import type { ClearDataRequest, ClearDataResult, FilterListDto, PanelAction, Pan
 import type { PermissionKind } from '../privacy/permissions';
 import type { SpeedDialEntry } from '../schemas/settings';
 import type { BrowserSettings } from './contract';
+import type { WorkspaceDto, WorkspaceOptions, WorkspacesState } from '../workspaces/types';
+import type { GeneratorOptions, VaultEntryDetailDto, VaultEntrySummaryDto, VaultImportPreviewDto, VaultStatusDto } from '../vault/types';
 
 /** Payload type for each main -> chrome UI event channel. */
 export interface EventPayloads {
@@ -16,6 +18,7 @@ export interface EventPayloads {
   'window:state': WindowState;
   'settings:changed': BrowserSettings;
   'downloads:summary': DownloadsSummary;
+  'workspaces:state': WorkspacesState;
 }
 
 export interface SuggestState {
@@ -35,7 +38,7 @@ export interface PanelEventPayloads {
 export interface PageEventPayloads {
   'downloads:updated': DownloadDto[];
   /** Another part of the browser changed data this page shows: reload it. */
-  'data:changed': 'history' | 'bookmarks' | 'newtab' | 'shield' | 'permissions';
+  'data:changed': 'history' | 'bookmarks' | 'newtab' | 'shield' | 'permissions' | 'workspaces' | 'vault';
 }
 
 export interface ImportExportResult {
@@ -90,7 +93,19 @@ export interface DevBrowserApi {
     get(): Promise<BrowserSettings>;
   };
   app: {
-    openPage(page: 'newtab' | 'history' | 'bookmarks' | 'downloads' | 'settings'): Promise<void>;
+    openPage(page: 'newtab' | 'history' | 'bookmarks' | 'downloads' | 'settings' | 'vault'): Promise<void>;
+  };
+  workspaces: {
+    get(): Promise<WorkspacesState>;
+    switch(id: string): Promise<void>;
+    /** Opens the workspace management page (devbrowser://settings/workspaces). */
+    manage(): Promise<void>;
+    /** Native menu with every workspace (anchor = bottom-left of the switcher button). */
+    openMenu(x: number, y: number): Promise<void>;
+  };
+  vault: {
+    /** Key button: native menu with the logins for the active page (anchor = button's bottom-right corner). */
+    openMenu(x: number, y: number): Promise<void>;
   };
   bookmarks: {
     toggleCurrent(tabId: string): Promise<{ bookmarked: boolean }>;
@@ -125,6 +140,20 @@ export interface PanelApi {
   onState(callback: (state: PanelState | null) => void): () => void;
 }
 
+export interface WorkspacesListDto extends WorkspacesState {
+  options: WorkspaceOptions;
+  engines: { id: string; name: string }[];
+}
+
+export type WorkspaceDeleteRequest = { id: string; mode: 'move'; targetId: string } | { id: string; mode: 'delete' };
+
+/** Result of changing the isolation flag: when tabs would have to reload, the first call only asks. */
+export interface IsolationResult {
+  needsConfirmation: boolean;
+  openTabs: number;
+  workspace: WorkspaceDto;
+}
+
 export interface BookmarksData {
   folders: BookmarkFolder[];
   bookmarks: Bookmark[];
@@ -140,8 +169,8 @@ export interface PageApi {
   bookmarks: {
     list(): Promise<BookmarksData>;
     search(text: string): Promise<Bookmark[]>;
-    add(b: { url: string; title?: string; folderId?: string | null }): Promise<Bookmark>;
-    update(b: { id: string; title?: string; url?: string; folderId?: string | null }): Promise<Bookmark>;
+    add(b: { url: string; title?: string; folderId?: string | null; scope?: 'all' | 'workspace' }): Promise<Bookmark>;
+    update(b: { id: string; title?: string; url?: string; folderId?: string | null; scope?: 'all' | 'workspace' }): Promise<Bookmark>;
     remove(id: string): Promise<void>;
     createFolder(name: string, parentId?: string | null): Promise<BookmarkFolder>;
     renameFolder(id: string, name: string): Promise<BookmarkFolder>;
@@ -191,6 +220,39 @@ export interface PageApi {
     revoke(origin: string, permission: PermissionKind): Promise<void>;
     revokeOrigin(origin: string): Promise<void>;
     clearAll(): Promise<void>;
+  };
+  workspaces: {
+    list(): Promise<WorkspacesListDto>;
+    activate(id: string): Promise<void>;
+    create(w: { name: string; icon: string; color: string; isolated?: boolean; searchEngineId?: string | null }): Promise<WorkspaceDto>;
+    update(w: { id: string; name?: string; icon?: string; color?: string; searchEngineId?: string | null }): Promise<WorkspaceDto>;
+    setIsolated(id: string, isolated: boolean, confirmed?: boolean): Promise<IsolationResult>;
+    delete(req: WorkspaceDeleteRequest): Promise<void>;
+  };
+  vault: {
+    status(): Promise<VaultStatusDto>;
+    setup(masterPassword: string): Promise<{ recoveryKey: string }>;
+    unlock(masterPassword: string): Promise<void>;
+    lock(): Promise<void>;
+    recover(recoveryKey: string, newMasterPassword: string): Promise<void>;
+    changePassword(oldPassword: string, newPassword: string): Promise<void>;
+    newRecoveryKey(masterPassword: string): Promise<{ recoveryKey: string }>;
+    list(query?: string): Promise<VaultEntrySummaryDto[]>;
+    reveal(id: string): Promise<VaultEntryDetailDto>;
+    save(e: { id?: string; origin: string; title: string; username: string; password: string; notes: string }): Promise<VaultEntrySummaryDto>;
+    delete(id: string): Promise<void>;
+    /** Copies a field to the clipboard from main (the page never receives it); the clipboard is cleared after 30 s if unchanged. */
+    copy(id: string, field: 'password' | 'username'): Promise<void>;
+    generate(o: GeneratorOptions): Promise<string>;
+    touch(): Promise<void>;
+    setSettings(s: { autoLockMinutes: 0 | 1 | 5 | 15 | 30 | 60 }): Promise<void>;
+    removeNeverSave(origin: string): Promise<void>;
+    importPick(kind: 'csv' | 'dvvault', passphrase?: string): Promise<VaultImportPreviewDto | null>;
+    importCommit(token: string): Promise<{ added: number; duplicates: number }>;
+    importCancel(token: string): Promise<void>;
+    exportEncrypted(masterPassword: string, passphrase: string): Promise<{ done: boolean; path?: string }>;
+    exportCsv(masterPassword: string): Promise<{ done: boolean; path?: string }>;
+    wipe(): Promise<void>;
   };
   on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void;
 }

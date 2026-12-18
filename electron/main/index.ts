@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, dialog, net, session, shell } from 'electron';
+import { app, clipboard, dialog, net, powerMonitor, safeStorage, session, shell } from 'electron';
 import { BrowserCore } from './browser/browser-core';
 import { NullDownloadRepository, openAndMigrate } from '../../database';
 import { MigrationError } from '../../database/migrate';
@@ -12,6 +12,11 @@ import { attachSessionPrivacy, isAttached, webContentsById } from './privacy/ses
 import { clearIncognitoSession, newIncognitoPartition } from './incognito/incognito-session';
 import type { ListFetch } from './shield/filter-list-service';
 import { CoreRegistry } from './windows/core-registry';
+import { WorkspaceSessions } from './workspaces/workspace-sessions';
+import { VaultController } from './vault/vault-controller';
+import { ClipboardGuard } from './vault/clipboard-guard';
+import { SafeStorageProtector } from './vault/safe-storage-protector';
+import { installTestHooks } from './test-hooks';
 import { createServices } from './services';
 import { registerIpcHandlers } from './ipc/handlers';
 import { buildUiCsp } from './security/csp';
@@ -65,8 +70,11 @@ async function main(): Promise<void> {
       return owner ? owner.prompter.ask(req) : Promise.resolve(null);
     },
   };
+  const vaultProtector = new SafeStorageProtector(safeStorage);
+  await vaultProtector.init();
   const services = createServices({
     privacy: { fetch: listFetch(), prompter: promptRouter },
+    vaultProtector,
     db: opened.db,
     userDataDir: userData,
     partition: BROWSING_PARTITION,
@@ -112,6 +120,28 @@ async function main(): Promise<void> {
   hardenSession(browsingSession, { stripElectronFromUserAgent: true });
   attachSessionPrivacy(uiSession, 'ui', privacyDeps(privacy.permissions), { incognito: false });
   attachSessionPrivacy(browsingSession, 'web', privacyDeps(privacy.permissions), { incognito: false });
+
+  // Workspaces: an isolated one gets its own persistent partition; each new partition gets the SAME guards as the
+  // default one (hardening, DevShield, GPC, permissions, internal pages; downloads attach via `session-created`).
+  const workspaceSessions = new WorkspaceSessions<Electron.Session>({
+    defaultSession: browsingSession,
+    fromPartition: (p) => session.fromPartition(p),
+    prepare: (ses) => {
+      hardenSession(ses, { stripElectronFromUserAgent: true });
+      attachSessionPrivacy(ses, 'web', privacyDeps(privacy.permissions), { incognito: false });
+      installInternalPages(ses, internalPages);
+    },
+  });
+  const vaultClipboard = new ClipboardGuard({ readText: () => clipboard.readText(), writeText: (t) => clipboard.writeText(t), clear: () => clipboard.clear() });
+  const vaultCtl = new VaultController(services.vault, services.settings, cores, vaultClipboard);
+  vaultCtl.registerPageScriptHandlers();
+  // Lock on suspend / lock screen / quit (idle auto-lock is inside VaultService).
+  powerMonitor.on('lock-screen', () => services.vault.lock());
+  powerMonitor.on('suspend', () => services.vault.lock());
+  app.on('before-quit', () => {
+    services.vault.lock();
+    void vaultClipboard.clearIfUnchanged();
+  });
 
   const devOrigin = devServerUrl ? new URL(devServerUrl).origin : undefined;
   const uiCsp = buildUiCsp({ dev: isDev, ...(devOrigin ? { devServerOrigin: devOrigin } : {}) });
@@ -176,6 +206,7 @@ async function main(): Promise<void> {
       services: { ...services, downloads },
       privacy: { shield: privacy.shield, shieldSites: privacy.shieldSettings, permissions, popups: privacy.createPopupGate(() => permissions) },
       openIncognitoWindow,
+      vault: vaultCtl,
       onClosed: () => {
         if (priv) cores.remove(priv);
         downloadServices.delete(ses);
@@ -201,6 +232,8 @@ async function main(): Promise<void> {
       popups: privacy.createPopupGate(() => privacy.permissions),
     },
     openIncognitoWindow,
+    workspaceSupport: { service: services.workspaces, sessions: workspaceSessions },
+    vault: vaultCtl,
   });
   cores.add(core);
   const clearData = new ClearDataService({
@@ -208,7 +241,8 @@ async function main(): Promise<void> {
     downloads: services.downloads,
     session: browsingSession as unknown as ConstructorParameters<typeof ClearDataService>[0]['session'],
   });
-  registerIpcHandlers(cores, services.settingsStore, services, trustedUiOrigin, clearData);
+  registerIpcHandlers(cores, services.settingsStore, services, trustedUiOrigin, clearData, vaultCtl);
+  installTestHooks({ cores, services, vaultCtl, mainCore: core });
   const appCore = core;
 
   app.on('second-instance', () => {

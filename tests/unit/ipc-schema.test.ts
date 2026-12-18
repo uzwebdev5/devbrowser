@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { INVOKE_CHANNELS } from '../../shared/ipc/channels';
+import { INVOKE_CHANNELS, PAGE_CHANNEL_HOSTS } from '../../shared/ipc/channels';
 import { invokeSchemas } from '../../shared/ipc/contract';
 import { IpcHandlerError, IpcRegistry, type IpcEventLike } from '../../electron/main/ipc/registry';
 
@@ -75,5 +75,23 @@ describe('IpcRegistry', () => {
     expect(() => reg.handle('evil:channel' as never, () => {})).toThrow();
     reg.handle('tabs:list', () => {});
     expect(() => reg.handle('tabs:list', () => {})).toThrow();
+  });
+});
+
+describe('Phase 3 channels', () => {
+  it('workspace delete needs the literal confirmation and an explicit mode', () => {
+    const s = invokeSchemas['workspaces:delete'];
+    expect(s.safeParse({ id: 'w', confirmed: true, mode: 'delete' }).success).toBe(true);
+    expect(s.safeParse({ id: 'w', confirmed: true, mode: 'move', targetId: 't' }).success).toBe(true);
+    expect(s.safeParse({ id: 'w', mode: 'delete' }).success).toBe(false);
+    expect(s.safeParse({ id: 'w', confirmed: false, mode: 'delete' }).success).toBe(false);
+    expect(s.safeParse({ id: 'w', confirmed: true, mode: 'move' }).success).toBe(false);
+    expect(s.safeParse({ id: 'w', confirmed: true }).success).toBe(false);
+  });
+  it('vault channels are bound to the vault page only and reject unknown keys', () => {
+    for (const c of Object.keys(PAGE_CHANNEL_HOSTS).filter((k) => k.startsWith('vault:'))) {
+      expect((PAGE_CHANNEL_HOSTS as Record<string, readonly string[]>)[c]).toEqual(['vault']);
+    }
+    expect(invokeSchemas['vault:unlock'].safeParse({ masterPassword: 'x', extra: 1 }).success).toBe(false);
   });
 });

@@ -1,8 +1,9 @@
-import { Mic, Camera, MapPin, Bell, AppWindow, ClipboardPaste, ClipboardCopy, ShieldCheck, ShieldOff, EyeOff } from 'lucide-react';
+import { Mic, Camera, MapPin, Bell, AppWindow, ClipboardPaste, ClipboardCopy, ShieldCheck, ShieldOff, EyeOff, KeyRound } from 'lucide-react';
 import { StrictMode, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PERMISSION_LABELS, type PermissionKind } from '../../shared/privacy/permissions';
 import type { PanelAction, PanelState, PermissionPromptState, ShieldPopupState } from '../../shared/privacy/types';
+import type { SaveLoginPromptState } from '../../shared/vault/types';
 import '../styles/index.css';
 
 const send = (a: PanelAction): void => {
@@ -144,6 +145,58 @@ function PermissionPrompt({ p }: { p: PermissionPromptState }) {
   );
 }
 
+function SaveLoginPrompt({ p }: { p: SaveLoginPromptState }) {
+  const [master, setMaster] = useState('');
+  useEffect(() => setMaster(''), [p.id]);
+  const host = p.origin.replace(/^https?:\/\//, '');
+  const save = (): void => send({ type: 'login-save', id: p.id, ...(p.needsUnlock ? { masterPassword: master } : {}) });
+  return (
+    <div role="dialog" aria-label="Save login" className="flex h-full flex-col rounded-xl border border-line bg-elevated p-4 text-[13px] text-fg shadow-xl" data-testid="save-login-prompt" data-origin={p.origin}>
+      <div className="mb-1 flex items-center gap-2 text-[14px] font-semibold">
+        <KeyRound size={16} className="text-primary" />
+        {p.isUpdate ? 'Update saved password?' : 'Save login to DevVault?'}
+      </div>
+      <div className="mb-2 truncate text-muted" title={p.origin} data-testid="save-login-origin">
+        {p.username ? `${p.username} on ${host}` : host}
+      </div>
+      {p.warning && (
+        <p className="mb-2 rounded-lg border border-warn px-2 py-1 text-[12px] text-warn" data-testid="save-login-warning">
+          {p.warning}
+        </p>
+      )}
+      {p.needsUnlock && (
+        <input
+          type="password"
+          autoFocus
+          value={master}
+          onChange={(e) => setMaster(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && master && save()}
+          placeholder="Master password to unlock DevVault"
+          aria-label="Master password"
+          data-testid="save-login-master"
+          className="mb-2 h-8 rounded-lg border border-line bg-surface px-3 text-[13px] outline-none focus:border-primary"
+        />
+      )}
+      {p.error && (
+        <p className="mb-2 text-[12px] text-danger" role="alert" data-testid="save-login-error">
+          {p.error}
+        </p>
+      )}
+      <div className="mt-auto flex items-center gap-2">
+        <button type="button" disabled={p.needsUnlock && !master} className="h-8 flex-1 rounded-lg bg-primary text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-40" data-testid="save-login-save" onClick={save}>
+          {p.needsUnlock ? 'Unlock and save' : p.isUpdate ? 'Update' : 'Save'}
+        </button>
+        <button type="button" className="h-8 rounded-lg border border-line px-3 text-[13px] hover:bg-hover" data-testid="save-login-not-now" onClick={() => send({ type: 'login-dismiss', id: p.id })}>
+          Not now
+        </button>
+        <button type="button" className="h-8 rounded-lg border border-line px-3 text-[13px] hover:bg-hover" data-testid="save-login-never" onClick={() => send({ type: 'login-never', id: p.id })}>
+          Never
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Panel() {
   const [state, setState] = useState<PanelState | null>(null);
   useEffect(() => window.devbrowserPanel.onState(setState), []);
@@ -151,13 +204,16 @@ function Panel() {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || !state) return;
       if (state.kind === 'permission') send({ type: 'permission-answer', id: state.prompt.id, decision: 'deny', remember: false });
+      else if (state.kind === 'save-login') send({ type: 'login-dismiss', id: state.login.id });
       else send({ type: 'close' });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [state]);
   if (!state) return null;
-  return state.kind === 'shield' ? <ShieldPopup s={state.shield} /> : <PermissionPrompt p={state.prompt} />;
+  if (state.kind === 'shield') return <ShieldPopup s={state.shield} />;
+  if (state.kind === 'save-login') return <SaveLoginPrompt p={state.login} />;
+  return <PermissionPrompt p={state.prompt} />;
 }
 
 document.documentElement.setAttribute('data-panel', '');

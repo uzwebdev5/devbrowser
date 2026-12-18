@@ -36,6 +36,11 @@ export const CHROME_INVOKE_CHANNELS = [
   'suggest:close',
   'downloads:summary',
   'shield:togglePopup',
+  'workspaces:chromeGet',
+  'workspaces:chromeSwitch',
+  'workspaces:chromeManage',
+  'workspaces:openMenu',
+  'vault:openMenu',
 ] as const;
 
 /** Calls the address-bar suggestion overlay may make. */
@@ -91,16 +96,44 @@ export const PAGE_CHANNEL_HOSTS = {
   'permissions:revoke': ['settings'],
   'permissions:revokeOrigin': ['settings'],
   'permissions:clearAll': ['settings'],
+  'workspaces:list': ['settings', 'newtab', 'bookmarks'],
+  'workspaces:activate': ['settings', 'newtab'],
+  'workspaces:create': ['settings'],
+  'workspaces:update': ['settings'],
+  'workspaces:setIsolated': ['settings'],
+  'workspaces:delete': ['settings'],
+  'vault:status': ['vault'],
+  'vault:setup': ['vault'],
+  'vault:unlock': ['vault'],
+  'vault:lock': ['vault'],
+  'vault:recover': ['vault'],
+  'vault:changePassword': ['vault'],
+  'vault:newRecoveryKey': ['vault'],
+  'vault:list': ['vault'],
+  'vault:reveal': ['vault'],
+  'vault:save': ['vault'],
+  'vault:delete': ['vault'],
+  'vault:copy': ['vault'],
+  'vault:generate': ['vault'],
+  'vault:touch': ['vault'],
+  'vault:setSettings': ['vault'],
+  'vault:removeNeverSave': ['vault'],
+  'vault:importPick': ['vault'],
+  'vault:importCommit': ['vault'],
+  'vault:importCancel': ['vault'],
+  'vault:exportEncrypted': ['vault'],
+  'vault:exportCsv': ['vault'],
+  'vault:wipe': ['vault'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type PageInvokeChannel = keyof typeof PAGE_CHANNEL_HOSTS;
 export const PAGE_INVOKE_CHANNELS = Object.keys(PAGE_CHANNEL_HOSTS) as PageInvokeChannel[];
-export const PAGE_HOSTS = ['history', 'bookmarks', 'downloads', 'newtab', 'settings'] as const;
+export const PAGE_HOSTS = ['history', 'bookmarks', 'downloads', 'newtab', 'settings', 'vault'] as const;
 export type PageHost = (typeof PAGE_HOSTS)[number];
 
 export const INVOKE_CHANNELS = [...CHROME_INVOKE_CHANNELS, ...OVERLAY_INVOKE_CHANNELS, ...PANEL_INVOKE_CHANNELS, ...PAGE_INVOKE_CHANNELS] as const;
 
-export const EVENT_CHANNELS = ['tabs:state', 'find:result', 'ui:command', 'window:state', 'settings:changed', 'downloads:summary'] as const;
+export const EVENT_CHANNELS = ['tabs:state', 'find:result', 'ui:command', 'window:state', 'settings:changed', 'downloads:summary', 'workspaces:state'] as const;
 export const OVERLAY_EVENT_CHANNELS = ['suggest:state'] as const;
 export const PANEL_EVENT_CHANNELS = ['panel:state'] as const;
 export const PAGE_EVENT_CHANNELS = ['downloads:updated', 'data:changed'] as const;

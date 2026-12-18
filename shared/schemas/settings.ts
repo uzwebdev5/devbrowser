@@ -28,6 +28,12 @@ export const SETTINGS_SCHEMAS = {
   'meta.legacy_settings_imported': z.boolean(),
   'privacy.send_gpc': z.boolean(),
   'downloads.ask_where': z.boolean(),
+  'workspace.active': z.string().max(64),
+  /** Minutes of vault inactivity before it locks; 0 = never (until quit). */
+  'vault.autolock_minutes': z.number().int().min(0).max(1440),
+  /** Exact origins for which the save-login prompt is suppressed ("Never for this site"). */
+  'vault.never_save': z.array(z.string().min(1).max(300)).max(1000),
+  'vault.last_backup_at': z.number().int().min(0).nullable(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMAS;
@@ -42,6 +48,10 @@ export const SETTING_DEFAULTS: { [K in SettingKey]: SettingValue<K> } = {
   'meta.legacy_settings_imported': false,
   'privacy.send_gpc': true,
   'downloads.ask_where': false,
+  'workspace.active': '',
+  'vault.autolock_minutes': 5,
+  'vault.never_save': [],
+  'vault.last_backup_at': null,
 };
 
 export function isSettingKey(key: string): key is SettingKey {

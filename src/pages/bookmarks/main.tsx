@@ -66,6 +66,16 @@ function Row({ b, folders, onDone, onError }: { b: Bookmark; folders: BookmarkFo
         {b.title}
         <span className="ml-2 text-[12px] text-muted">{hostOf(b.url)}</span>
       </a>
+      <button
+        type="button"
+        data-testid="bookmark-scope"
+        data-scope={b.workspaceId === null ? 'all' : 'workspace'}
+        title={b.workspaceId === null ? 'Shown in every workspace. Click to keep it only in this workspace' : 'Shown only in this workspace. Click to show it in every workspace'}
+        className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted hover:text-fg"
+        onClick={() => api.update({ id: b.id, scope: b.workspaceId === null ? 'workspace' : 'all' }).then(onDone, (e: unknown) => onError(cleanError(e)))}
+      >
+        {b.workspaceId === null ? 'All workspaces' : 'This workspace'}
+      </button>
       <button type="button" aria-label="Edit bookmark" title="Edit" className="rounded p-1 text-muted hover:text-fg" onClick={() => setEditing(true)}>
         <Pencil size={15} />
       </button>
@@ -150,6 +160,7 @@ function Bookmarks() {
   const [found, setFound] = useState<Bookmark[] | null>(null);
   const [newFolder, setNewFolder] = useState('');
   const [addUrl, setAddUrl] = useState('');
+  const [addScope, setAddScope] = useState<'all' | 'workspace'>('workspace');
   const [addTitle, setAddTitle] = useState('');
 
   useEffect(() => {
@@ -222,11 +233,15 @@ function Bookmarks() {
         className="mb-6 flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          api.add({ url: addUrl, title: addTitle }).then(() => { setAddUrl(''); setAddTitle(''); done(); }, (err: unknown) => fail(cleanError(err)));
+          api.add({ url: addUrl, title: addTitle, scope: addScope }).then(() => { setAddUrl(''); setAddTitle(''); done(); }, (err: unknown) => fail(cleanError(err)));
         }}
       >
         <input className={`${inputClass} min-w-[240px] flex-1`} placeholder="Add a bookmark: https://..." aria-label="Bookmark URL" value={addUrl} onChange={(e) => setAddUrl(e.target.value)} />
         <input className={`${inputClass} w-48`} placeholder="Title (optional)" aria-label="Bookmark title" value={addTitle} onChange={(e) => setAddTitle(e.target.value)} />
+        <select className={inputClass} value={addScope} onChange={(e) => setAddScope(e.target.value as 'all' | 'workspace')} aria-label="Visible in" data-testid="add-scope">
+          <option value="workspace">This workspace</option>
+          <option value="all">All workspaces</option>
+        </select>
         <Btn type="submit" disabled={!addUrl.trim()}>Add</Btn>
       </form>
 

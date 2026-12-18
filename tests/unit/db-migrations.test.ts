@@ -24,10 +24,10 @@ const tables = (db: Database.Database): string[] =>
   (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
 
 describe('migrations', () => {
-  it('creates the full Phase 1 schema on a fresh database', () => {
+  it('creates the full schema on a fresh database', () => {
     const db = openMemoryDatabase();
     expect(tables(db)).toEqual(
-      ['blocked_requests', 'bookmark_folders', 'bookmarks', 'browser_settings', 'downloads', 'filter_lists', 'history', 'permissions', 'schema_migrations', 'search_engines', 'shield_settings', 'tabs', 'workspaces'].sort(),
+      ['blocked_requests', 'bookmark_folders', 'bookmarks', 'browser_settings', 'downloads', 'filter_lists', 'history', 'permissions', 'schema_migrations', 'search_engines', 'shield_settings', 'tabs', 'workspace_tabs', 'workspaces', 'password_vault'].sort(),
     );
     expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);

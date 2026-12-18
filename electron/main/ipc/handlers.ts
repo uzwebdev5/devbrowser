@@ -6,6 +6,10 @@ import type { BrowserCore } from '../browser/browser-core';
 import type { ClearDataService } from '../privacy/clear-data-service';
 import type { CoreRegistry } from '../windows/core-registry';
 import type { SettingsStore } from '../browser/settings';
+import { generatePassword } from '../vault/generator';
+import { VaultError } from '../vault/vault-service';
+import { vaultCall, type VaultController } from '../vault/vault-controller';
+import { WORKSPACE_COLORS, WORKSPACE_ICONS } from '../../../shared/workspaces/types';
 import { exportBookmarks, importBookmarks } from '../bookmarks/bookmark-files';
 import { roleOf } from '../security/guards';
 import type { AppServices } from '../services';
@@ -36,6 +40,7 @@ export function registerIpcHandlers(
   services: AppServices,
   trustedUiOrigin: string,
   clearData: ClearDataService,
+  vaultCtl: VaultController,
 ): IpcRegistry {
   const isTrustedSender = (event: IpcEventLike, channel: string): boolean => {
     const access = accessFor(channel);
@@ -128,6 +133,11 @@ export function registerIpcHandlers(
   });
   reg.handle('settings:get', () => settings.get());
   reg.handle('app:openPage', (r, e) => (r.page === 'settings' ? win(e).tabs.openInternal('settings', '/privacy') : win(e).tabs.openInternal(r.page)));
+  reg.handle('workspaces:chromeGet', (_r, e) => win(e).workspacesState());
+  reg.handle('workspaces:chromeSwitch', (r, e) => win(e).switchWorkspace(r.id));
+  reg.handle('workspaces:openMenu', (r, e) => win(e).openWorkspaceMenu(r.x, r.y));
+  reg.handle('workspaces:chromeManage', (_r, e) => win(e).tabs.openInternal('settings', '/workspaces'));
+  reg.handle('vault:openMenu', (r, e) => vaultCtl.openMenu(win(e), r.x, r.y));
   reg.handle('bookmarks:toggleCurrent', (r, e) => {
     const c = win(e);
     if (!c.tabs.getTab(r.tabId)) throw new IpcHandlerError('NOT_FOUND', 'Tab not found');
@@ -158,12 +168,13 @@ export function registerIpcHandlers(
   // ----- bookmarks page -----
   reg.handle('bookmarks:list', () => bookmarks.list());
   reg.handle('bookmarks:search', (r) => bookmarks.search(r.text));
-  reg.handle('bookmarks:add', (r) => bookmarks.add({ url: r.url, ...(r.title !== undefined ? { title: r.title } : {}), ...(r.folderId !== undefined ? { folderId: r.folderId } : {}) }));
+  reg.handle('bookmarks:add', (r) => bookmarks.add({ url: r.url, ...(r.title !== undefined ? { title: r.title } : {}), ...(r.folderId !== undefined ? { folderId: r.folderId } : {}), ...(r.scope !== undefined ? { scope: r.scope } : {}) }));
   reg.handle('bookmarks:update', (r) =>
     bookmarks.update(r.id, {
       ...(r.title !== undefined ? { title: r.title } : {}),
       ...(r.url !== undefined ? { url: r.url } : {}),
       ...(r.folderId !== undefined ? { folderId: r.folderId } : {}),
+      ...(r.scope !== undefined ? { scope: r.scope } : {}),
     }),
   );
   reg.handle('bookmarks:remove', (r) => bookmarks.remove(r.id));
@@ -311,5 +322,91 @@ export function registerIpcHandlers(
     privacy.permissions.clearAll();
     notifySettingsPages('permissions');
   });
+
+  // ----- workspaces (settings/newtab/bookmarks pages) -----
+  const wsSvc = services.workspaces;
+  reg.handle('workspaces:list', (_r, e) => ({
+    ...win(e).workspacesState(),
+    options: { icons: WORKSPACE_ICONS, colors: WORKSPACE_COLORS },
+    engines: services.engines.list().map((en) => ({ id: en.id, name: en.name })),
+  }));
+  reg.handle('workspaces:activate', (r, e) => win(e).switchWorkspace(r.id));
+  reg.handle('workspaces:create', (r, e) => {
+    const ws = wsSvc.create({ name: r.name, icon: r.icon, color: r.color, ...(r.isolated !== undefined ? { isolated: r.isolated } : {}), ...(r.searchEngineId !== undefined ? { searchEngineId: r.searchEngineId } : {}) });
+    win(e).emitWorkspaces();
+    return ws;
+  });
+  reg.handle('workspaces:update', (r, e) => {
+    const ws = wsSvc.update(r.id, { ...(r.name !== undefined ? { name: r.name } : {}), ...(r.icon !== undefined ? { icon: r.icon } : {}), ...(r.color !== undefined ? { color: r.color } : {}), ...(r.searchEngineId !== undefined ? { searchEngineId: r.searchEngineId } : {}) });
+    const c = win(e);
+    if (wsSvc.activeId() === r.id) services.engines.setOverride(ws.searchEngineId);
+    c.emitWorkspaces();
+    return ws;
+  });
+  reg.handle('workspaces:setIsolated', (r, e) => win(e).setWorkspaceIsolated(r.id, r.isolated, r.confirmed === true));
+  reg.handle('workspaces:delete', (r, e) => win(e).deleteWorkspace(r.id, r.mode === 'move' ? { mode: 'move', targetId: r.targetId as string } : { mode: 'delete' }));
+
+  // ----- DevVault page: every handler is main-only, keys never leave main, errors become user messages -----
+  const vault = services.vault;
+  const touch = (): void => vault.touch();
+  const status = () => vaultCtl.statusDto();
+  reg.handle('vault:status', () => status());
+  reg.handle('vault:setup', (r) => vaultCall(async () => (await vault.setup(r.masterPassword))));
+  reg.handle('vault:unlock', (r) => vaultCall(() => vault.unlock(r.masterPassword)));
+  reg.handle('vault:lock', () => vault.lock());
+  reg.handle('vault:recover', (r) => vaultCall(() => vault.unlockWithRecovery(r.recoveryKey, r.newMasterPassword)));
+  reg.handle('vault:changePassword', (r) => vaultCall(() => vault.changeMasterPassword(r.oldPassword, r.newPassword)));
+  reg.handle('vault:newRecoveryKey', (r) => vaultCall(() => vault.regenerateRecoveryKey(r.masterPassword)));
+  reg.handle('vault:list', (r) => vaultCall(() => vault.search(r.query ?? '')));
+  reg.handle('vault:reveal', (r) => vaultCall(() => ({ id: r.id, ...vault.reveal(r.id) })));
+  reg.handle('vault:save', (r) =>
+    vaultCall(() => {
+      const f = { origin: r.origin, title: r.title, username: r.username, password: r.password, notes: r.notes };
+      return r.id ? vault.update(r.id, f) : vault.create(f);
+    }),
+  );
+  reg.handle('vault:delete', (r) => vaultCall(() => vault.delete(r.id)));
+  reg.handle('vault:copy', (r) =>
+    vaultCall(async () => {
+      const v = r.field === 'password' ? vault.secretForFill(r.id).password : vault.reveal(r.id).username;
+      await vaultCtl.copyToClipboard(v);
+    }),
+  );
+  reg.handle('vault:generate', (r) => {
+    touch();
+    try {
+      return generatePassword(r);
+    } catch (err) {
+      throw new VaultError('INVALID', err instanceof Error ? err.message : 'Invalid options');
+    }
+  });
+  reg.handle('vault:touch', () => touch());
+  reg.handle('vault:setSettings', (r) => {
+    services.settings.set('vault.autolock_minutes', r.autoLockMinutes);
+    vault.rearm();
+  });
+  reg.handle('vault:removeNeverSave', (r) => {
+    services.settings.set('vault.never_save', services.settings.get('vault.never_save').filter((o) => o !== r.origin));
+  });
+  reg.handle('vault:importPick', (r, e) => vaultCall(() => vaultCtl.importPick(win(e), r.kind, r.passphrase)));
+  reg.handle('vault:importCommit', (r) => vaultCall(() => vaultCtl.importCommit(r.token)));
+  reg.handle('vault:importCancel', (r) => vaultCtl.importCancel(r.token));
+  reg.handle('vault:exportEncrypted', (r, e) =>
+    vaultCall(async () => {
+      const data = await vault.exportEncrypted(r.masterPassword, r.passphrase);
+      const path = await vaultCtl.saveFile(win(e), 'Save encrypted vault export', 'devvault-backup.dvvault', '.dvvault', data);
+      if (!path) return { done: false };
+      services.settings.set('vault.last_backup_at', Date.now());
+      return { done: true, path };
+    }),
+  );
+  reg.handle('vault:exportCsv', (r, e) =>
+    vaultCall(async () => {
+      const csv = await vault.exportCsv(r.masterPassword);
+      const path = await vaultCtl.saveFile(win(e), 'Save UNENCRYPTED passwords (CSV)', 'devvault-passwords.csv', '.csv', csv);
+      return path ? { done: true, path } : { done: false };
+    }),
+  );
+  reg.handle('vault:wipe', () => vault.wipe());
   return reg;
 }

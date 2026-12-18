@@ -22,7 +22,8 @@ export type ShortcutCommand =
   | 'open-history'
   | 'open-downloads'
   | 'open-bookmarks'
-  | 'new-incognito-window';
+  | 'new-incognito-window'
+  | `workspace-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyInput {
   type: string;
@@ -32,6 +33,8 @@ export interface KeyInput {
   alt: boolean;
   meta: boolean;
   isAutoRepeat?: boolean;
+  /** Physical key (`Digit1`...): layout independent, used for Ctrl+Shift+digit. */
+  code?: string;
 }
 
 export function matchShortcut(input: KeyInput): ShortcutCommand | null {
@@ -52,6 +55,9 @@ export function matchShortcut(input: KeyInput): ShortcutCommand | null {
   if (input.key === 'Tab') return input.shift ? 'previous-tab' : 'next-tab';
 
   if (input.shift) {
+    // Ctrl+Shift+1..9: switch to the n-th workspace (physical digit keys, whatever symbol Shift produces).
+    const digit = /^Digit([1-9])$/.exec(input.code ?? '');
+    if (digit) return `workspace-${digit[1]}` as ShortcutCommand;
     if (key === 't') return 'reopen-closed-tab';
     if (key === 'r') return 'reload';
     if (key === 'o') return 'open-bookmarks';
