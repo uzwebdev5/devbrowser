@@ -1,4 +1,4 @@
-import { WebContentsView, type WebContents, type Session } from 'electron';
+import { app, WebContentsView, type WebContents, type Session } from 'electron';
 import type { ClosedTabRecord } from './tab-state';
 import { TabState } from './tab-state';
 import type { FindResult, TabDto, TabsSnapshot } from '../../../shared/browser/types';
@@ -266,6 +266,9 @@ export class TabManager {
     this.wire(id, view.webContents);
     if (opts.deferred) {
       this.state.update(id, { title: opts.deferred.title ?? '', faviconUrl: opts.deferred.faviconUrl, zoom: opts.deferred.zoom });
+      // TEST ONLY (unpackaged DEVBROWSER_TEST=1): Playwright's Electron launch stalls when several never-loaded page
+      // targets exist at start-up, so give each a blank document. Real restores keep views unloaded (no process).
+      if (!app.isPackaged && process.env['DEVBROWSER_TEST'] === '1' && !opts.activate) void view.webContents.loadURL('about:blank').catch(() => undefined);
     } else {
       void view.webContents.loadURL(url).catch(() => {
         /* failures are surfaced through did-fail-load */
@@ -636,9 +639,11 @@ export class TabManager {
       }
     };
 
+    // A deferred (never shown) tab that only holds the TEST-ONLY blank document must not overwrite its saved URL.
+    const blankPlaceholder = (): boolean => !!this.runtimes.get(id)?.pendingUrl && wc.getURL() === 'about:blank';
     const applyUrl = (rawUrl: string): void => {
       const rt = this.runtimes.get(id);
-      if (!rt) return;
+      if (!rt || blankPlaceholder()) return;
       if (rawUrl.startsWith('devbrowser://error')) {
         // Show the URL that failed in the address bar, keep the real one for reload.
         let failed = '';
@@ -660,6 +665,7 @@ export class TabManager {
     };
 
     wc.on('page-title-updated', (_e, title) => {
+      if (blankPlaceholder()) return;
       this.state.update(id, { title });
       const rt = this.runtimes.get(id);
       if (rt?.lastVisitId) this.host.updateVisitTitle(rt.lastVisitId, title);
@@ -671,6 +677,7 @@ export class TabManager {
       this.scheduleEmit();
     });
     wc.on('did-start-loading', () => {
+      if (blankPlaceholder()) return;
       this.state.update(id, { loading: true });
       this.scheduleEmit();
     });
@@ -687,7 +694,7 @@ export class TabManager {
       // A navigation that turned into a download never commits: show (and persist) the page we are still on,
       // otherwise session restore would re-download the file.
       const cur = wc.getURL();
-      if (rt && !rt.failedUrl && cur && !cur.startsWith('devbrowser://error') && isAllowedUserNavigation(cur) && cur !== this.state.get(id)?.url) {
+      if (rt && !blankPlaceholder() && !rt.failedUrl && cur && !cur.startsWith('devbrowser://error') && isAllowedUserNavigation(cur) && cur !== this.state.get(id)?.url) {
         this.state.update(id, { url: cur, security: securityKindForUrl(cur) });
       }
       patchNav();
@@ -719,6 +726,7 @@ export class TabManager {
       rt.lastVisitId = this.host.recordVisit(this.partition, url, transition);
     };
     wc.on('did-navigate', (_e, url, httpResponseCode) => {
+      if (blankPlaceholder()) return;
       applyUrl(url);
       patchNav();
       if (!this.state.get(id)?.title) this.state.update(id, { title: url });

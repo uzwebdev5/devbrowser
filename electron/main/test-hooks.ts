@@ -36,6 +36,11 @@ export function installTestHooks(o: { cores: CoreRegistry<BrowserCore>; services
               pending: o.vaultCtl.pendingFor(core),
             });
           }
+          if (req.url === '/shortcut') {
+            // Native key handling happens before the renderer, which CDP-injected keys never reach: trigger the command directly.
+            core.onShortcut(body['command'] as never);
+            return send(res, 200, { ok: true });
+          }
           if (req.url === '/discard') {
             // Runs one discard sweep now with the given idle threshold (default 0 = every eligible background tab).
             const n = await core.tabs.sweepInactive(Date.now() + 1, Number(body['idleMs'] ?? 0));
