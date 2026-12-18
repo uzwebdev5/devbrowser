@@ -364,20 +364,32 @@ Phase 1A and Phase 1B items; all APPROVED by owner on 2026-12-17 (numbering kept
 
 50. **Internal page list.** `vault` was added to the internal page hosts the user may open (web pages still cannot navigate to any `devbrowser:` URL). **(APPROVED by owner on 2026-12-18)**
 
+51. **Sidebar placement.** DevAI is a right-docked view, 380 px wide (300 px in narrow windows); the page view shrinks. Ctrl+Shift+Y, a toolbar button and an app-menu entry open it. **(APPROVED by owner on 2026-12-18)**
+
+52. **Settings storage.** AI and translation preferences are `browser_settings` keys (`ai.*`, `translate.*`). The `translation_settings` table sketched in DATABASE.md was not created; provider data lives in `ai_providers` and a new `translation_providers` table. **(APPROVED by owner on 2026-12-18)**
+
+53. **Keys need the OS key store.** Without safeStorage/DPAPI the app refuses to save a key (no master-password-only fallback and no plaintext). **(APPROVED by owner on 2026-12-18)**
+
+54. **Consent scope.** Per origin and provider, one list shared by AI and translation. Private windows always ask and never store. Plain chat without page content needs no consent. **(APPROVED by owner on 2026-12-18)**
+
+55. **Local language detection.** The translate offer uses a local heuristic (script plus common words, 8 languages) so an offer sends no data. The page `lang` attribute is used when present. **(APPROVED by owner on 2026-12-18)**
+
+56. **OpenAI and Gemini over fetch.** They use their REST endpoints instead of the official SDKs (smaller, one shared stream parser). Anthropic uses the official `@anthropic-ai/sdk` 1.22.0, pinned exact. The REST adapters are NOT VERIFIED against the live APIs. **(APPROVED by owner on 2026-12-18)**
+
+57. **Anthropic defaults.** Model `claude-opus-5-5`, with `claude-sonnet-5-5` and `claude-haiku-5-5` as offline defaults, adaptive thinking, `effort` medium, max_tokens 16000. Effort is only sent to models that support it. OpenAI and Gemini show models only from their list endpoint, and none when no key is saved. **(APPROVED by owner on 2026-12-18)**
+
+58. **No model tools in v1.** The model cannot act in the browser. Any future agent mode needs a new security review (SECURITY.md section 5). **(APPROVED by owner on 2026-12-18)**
+
+59. **LibreTranslate URL.** The one user-supplied URL: https only, no credentials, query or fragment. Private and LAN hosts are allowed because self-hosting is the purpose. **(APPROVED by owner on 2026-12-18)**
+
+60. **Translation history and popups.** History stores a hash and a length; excerpts are off by default (`translate.store_excerpts`). Selection translation uses a small panel popup; the page-translation bar sits in the chrome header. **(APPROVED by owner on 2026-12-18)**
+
+61. **Selection context menu.** Selected text gets two native menu items: Translate selection and Ask DevAI about selection. No page script is involved. **(APPROVED by owner on 2026-12-18)**
+
+62. **Test-only AI override.** `DEVBROWSER_TEST_AI` (local mock base URLs and an in-memory key protector) is gated like `DEVBROWSER_TEST_LISTS`. `jsdom` 31.3.0 and `@types/jsdom` are dev dependencies for DOM fixture tests and are not shipped. **(APPROVED by owner on 2026-12-18)**
+
+63. **Size caps.** 30,000 characters of page text for AI; 120,000 characters and 4,000 text nodes for page translation; batches of up to 100 strings or 4,500 characters (40 and 3,000 for AI translation). **(APPROVED by owner on 2026-12-18)**
+
 ### Decisions pending owner review
 
 Made where the approved docs were silent; each is the most conservative option and easy to reverse. Phases 2 and 3 (items 23-50) were approved on 2026-12-18 (above). Phase 4 items are numbered from 51.
-
-51. **Sidebar placement.** DevAI is a right-docked view, 380 px wide (300 px in narrow windows); the page view shrinks. Ctrl+Shift+Y, a toolbar button and an app-menu entry open it.
-52. **Settings storage.** AI and translation preferences are `browser_settings` keys (`ai.*`, `translate.*`). The `translation_settings` table sketched in DATABASE.md was not created; provider data lives in `ai_providers` and a new `translation_providers` table.
-53. **Keys need the OS key store.** Without safeStorage/DPAPI the app refuses to save a key (no master-password-only fallback and no plaintext).
-54. **Consent scope.** Per origin and provider, one list shared by AI and translation. Private windows always ask and never store. Plain chat without page content needs no consent.
-55. **Local language detection.** The translate offer uses a local heuristic (script plus common words, 8 languages) so an offer sends no data. The page `lang` attribute is used when present.
-56. **OpenAI and Gemini over fetch.** They use their REST endpoints instead of the official SDKs (smaller, one shared stream parser). Anthropic uses the official `@anthropic-ai/sdk` 1.22.0, pinned exact. The REST adapters are NOT VERIFIED against the live APIs.
-57. **Anthropic defaults.** Model `claude-opus-5-5`, with `claude-sonnet-5-5` and `claude-haiku-5-5` as offline defaults, adaptive thinking, `effort` medium, max_tokens 16000. Effort is only sent to models that support it. OpenAI and Gemini show models only from their list endpoint, and none when no key is saved.
-58. **No model tools in v1.** The model cannot act in the browser. Any future agent mode needs a new security review (SECURITY.md section 5).
-59. **LibreTranslate URL.** The one user-supplied URL: https only, no credentials, query or fragment. Private and LAN hosts are allowed because self-hosting is the purpose.
-60. **Translation history and popups.** History stores a hash and a length; excerpts are off by default (`translate.store_excerpts`). Selection translation uses a small panel popup; the page-translation bar sits in the chrome header.
-61. **Selection context menu.** Selected text gets two native menu items: Translate selection and Ask DevAI about selection. No page script is involved.
-62. **Test-only AI override.** `DEVBROWSER_TEST_AI` (local mock base URLs and an in-memory key protector) is gated like `DEVBROWSER_TEST_LISTS`. `jsdom` 31.3.0 and `@types/jsdom` are dev dependencies for DOM fixture tests and are not shipped.
-63. **Size caps.** 30,000 characters of page text for AI; 120,000 characters and 4,000 text nodes for page translation; batches of up to 100 strings or 4,500 characters (40 and 3,000 for AI translation).
