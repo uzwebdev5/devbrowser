@@ -2,6 +2,7 @@
 import type { ConsentPromptState, TranslatePopupState } from '../ai/types';
 import type { PermissionKind, PermissionSetting } from './permissions';
 import type { SaveLoginPromptState } from '../vault/types';
+import type { VpnPanelState } from '../vpn/types';
 
 export const BLOCK_CATEGORIES = ['ad', 'tracker', 'malicious', 'custom'] as const;
 export type BlockCategory = (typeof BLOCK_CATEGORIES)[number];
@@ -105,7 +106,8 @@ export type PanelState =
   | { kind: 'permission'; prompt: PermissionPromptState }
   | { kind: 'save-login'; login: SaveLoginPromptState }
   | { kind: 'ai-consent'; consent: ConsentPromptState }
-  | { kind: 'translate'; translate: TranslatePopupState };
+  | { kind: 'translate'; translate: TranslatePopupState }
+  | { kind: 'vpn'; vpn: VpnPanelState };
 
 export type PanelAction =
   | { type: 'shield-set-site'; enabled: boolean }
@@ -118,6 +120,11 @@ export type PanelAction =
   | { type: 'ai-consent-answer'; id: string; answer: 'once' | 'always' | 'cancel' }
   | { type: 'translate-popup-close' }
   | { type: 'translate-popup-copy' }
+  | { type: 'vpn-connect'; profileId: string }
+  | { type: 'vpn-disconnect' }
+  | { type: 'vpn-cancel' }
+  | { type: 'vpn-reconnect' }
+  | { type: 'vpn-open-settings' }
   | { type: 'close' };
 
 export const PRIVACY_LIMITS = {

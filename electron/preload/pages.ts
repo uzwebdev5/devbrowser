@@ -131,6 +131,18 @@ if (isInternalPage) {
       history: () => call('translateSettings:history'),
       clearHistory: () => call('translateSettings:clearHistory'),
     },
+    vpn: {
+      get: () => call('vpn:get'),
+      listServers: (refresh) => call('vpn:listServers', refresh !== undefined ? { refresh } : {}),
+      createProfile: (req) => call('vpn:createProfile', req),
+      deleteProfile: (id) => call('vpn:deleteProfile', { id }),
+      removeOrphan: (name) => call('vpn:removeOrphan', { name }),
+      connect: (id) => call('vpn:connect', { id }),
+      disconnect: () => call('vpn:disconnect'),
+      cancel: () => call('vpn:cancel'),
+      reconnect: () => call('vpn:reconnect'),
+      setSettings: (patch) => call('vpn:setSettings', patch),
+    },
     on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void {
       return subscribe(pageEventChannelSet, event, callback);
     },

@@ -16,6 +16,8 @@ import { AiError } from '../ai/errors';
 import { KeyStoreUnavailableError } from '../ai/key-store';
 import type { AiAction } from '../../../shared/ai/types';
 import type { AppServices } from '../services';
+import { VpnBusyError } from '../vpn/connection-manager';
+import { VpnUserError } from '../vpn/vpn-service';
 import { IpcHandlerError, IpcRegistry, type IpcEventLike } from './registry';
 
 function parse(url: string): URL | null {
@@ -144,6 +146,8 @@ export function registerIpcHandlers(
   reg.handle('workspaces:chromeSwitch', (r, e) => win(e).switchWorkspace(r.id));
   reg.handle('workspaces:openMenu', (r, e) => win(e).openWorkspaceMenu(r.x, r.y));
   reg.handle('workspaces:chromeManage', (_r, e) => win(e).tabs.openInternal('settings', '/workspaces'));
+  reg.handle('vpn:chromeGet', () => services.vpn.panelState());
+  reg.handle('vpn:togglePanel', (r, e) => win(e).toggleVpnPanel(r.x, r.y));
   reg.handle('vault:openMenu', (r, e) => vaultCtl.openMenu(win(e), r.x, r.y));
   reg.handle('bookmarks:toggleCurrent', (r, e) => {
     const c = win(e);
@@ -498,5 +502,56 @@ export function registerIpcHandlers(
   reg.handle('translateSettings:test', (r) => translate.testProvider(r.id));
   reg.handle('translateSettings:history', () => translate.history());
   reg.handle('translateSettings:clearHistory', () => translate.clearHistory());
+  // ----- DevVPN (settings page). Errors with user-safe text become INVALID_ARGUMENT / FORBIDDEN, never stack traces. -----
+  const { vpn } = services;
+  const vpnCall = async <T>(fn: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof VpnUserError) throw new IpcHandlerError(err.code === 'not_found' ? 'NOT_FOUND' : err.code === 'unsupported' || err.code === 'confirmation' ? 'FORBIDDEN' : 'INVALID_ARGUMENT', err.message);
+      if (err instanceof VpnBusyError) throw new IpcHandlerError('INVALID_ARGUMENT', err.message);
+      if (err instanceof KeyStoreUnavailableError) throw new IpcHandlerError('FORBIDDEN', err.message);
+      throw err;
+    }
+  };
+  vpn.onChange(() => {
+    for (const c of cores.all()) {
+      c.refreshVpn();
+      c.tabs.sendToInternalPages(['settings'], 'data:changed', 'vpn');
+    }
+  });
+  reg.handle('vpn:get', () => vpn.overview());
+  reg.handle('vpn:listServers', (r) => vpnCall(() => vpn.listServers(r.refresh === true)));
+  reg.handle('vpn:createProfile', (r, e) =>
+    vpnCall(async () => {
+      if (!vpn.supported) throw new VpnUserError('DevVPN requires Windows.', 'unsupported');
+      // The first profile changes the user's system: ask in a native dialog the page cannot answer for the user.
+      let confirmed = vpn.systemConfirmed();
+      if (!confirmed) {
+        const { response } = await dialog.showMessageBox(win(e).window, {
+          type: 'question',
+          buttons: ['Create profile', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+          title: 'DevVPN',
+          message: 'Create a Windows VPN profile?',
+          detail:
+            'DevBrowser will add a VPN profile named "DevBrowser - ..." to Windows (Settings > Network > VPN) for your user account. ' +
+            'When connected, the VPN applies to ALL programs on this PC, not only DevBrowser. ' +
+            'DevBrowser only ever removes profiles it created itself, and removes them when you delete the profile in DevBrowser.',
+        });
+        if (response !== 0) throw new VpnUserError('Profile creation was cancelled.', 'confirmation');
+        confirmed = true;
+      }
+      return vpn.createProfile(r, confirmed);
+    }),
+  );
+  reg.handle('vpn:deleteProfile', (r) => vpnCall(() => vpn.deleteProfile(r.id)));
+  reg.handle('vpn:removeOrphan', (r) => vpnCall(() => vpn.removeOrphan(r.name)));
+  reg.handle('vpn:connect', (r) => vpnCall(() => vpn.connect(r.id)));
+  reg.handle('vpn:disconnect', () => vpnCall(() => vpn.disconnect()));
+  reg.handle('vpn:cancel', () => vpn.cancel());
+  reg.handle('vpn:reconnect', () => vpnCall(() => vpn.reconnect()));
+  reg.handle('vpn:setSettings', (r) => vpnCall(() => vpn.setSettings({ ...(r.verifyIp !== undefined ? { verifyIp: r.verifyIp } : {}), ...(r.ipEchoUrl !== undefined ? { ipEchoUrl: r.ipEchoUrl } : {}), ...(r.autoReconnect !== undefined ? { autoReconnect: r.autoReconnect } : {}) })));
   return reg;
 }

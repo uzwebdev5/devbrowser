@@ -372,3 +372,10 @@ Creates `filter_lists`, `shield_settings`, `blocked_requests`, `permissions`. De
 - `translation_providers` (`kind` google|libretranslate, `api_key_enc`, `endpoint_url`): replaces the sketched `translation_settings`.
 - `translation_history`: `kind` page|selection, source/target language, provider, `source_hash`, `source_chars`, optional excerpts (only when `translate.store_excerpts` is on), page URL without query. Not written for private windows.
 - New `browser_settings` keys: `ai.provider`, `ai.models` (selected model per provider), `translate.provider`, `translate.target` (default `en`), `translate.auto_detect` (true), `translate.never_languages`, `translate.never_sites`, `translate.store_excerpts` (false). They replace the sketched `translation_settings` table (2.17).
+
+## 11. Implementation status (Phase 5, migration 0005_vpn)
+
+- `vpn_profiles`: as 2.18 with these differences: `provider_kind` is CHECKed to `windows_ras` only (extend by migration for other kinds); new `source` column (`vpngate` or `custom`); `protocol` is NOT NULL (`l2tp`, `sstp`, `ikev2`); `system_entry_name` is NOT NULL and UNIQUE (the Windows profile `DevBrowser - <12 hex>` created by us, the only kind DevBrowser ever removes); `name` is the user-visible label (UNIQUE). `username_enc` and `secret_enc` are OS-key-store ciphertext; `secret_enc` seals JSON `{p: password, k?: pre-shared key}`. `config_json` holds non-secret options (`auth` method, `country`). A test scans the serialized database for sentinel passwords and keys.
+- New `browser_settings` keys: `vpn.verify_ip` (true), `vpn.ip_echo_url` (`https://api.ipify.org?format=json`), `vpn.auto_reconnect` (true), `vpn.system_confirmed` (false until the first Windows profile was confirmed and created).
+- The VPN Gate server list is not stored (in-memory cache for 10 minutes).
+

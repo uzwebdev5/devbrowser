@@ -4,7 +4,7 @@ DevBrowser is a privacy-focused, AI-assisted desktop browser built on Electron, 
 
 ## Status
 
-Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Phase 2 (privacy) is done: DevShield request blocking, incognito windows, a permission manager and a privacy settings page. Phase 3 (workspaces and DevVault) is verified on Windows 10. Phase 4 is implemented and awaits verification with real API keys: DevAI (an AI sidebar) and DevTranslate.
+Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Phase 2 (privacy) is done: DevShield request blocking, incognito windows, a permission manager and a privacy settings page. Phase 3 (workspaces and DevVault) is verified on Windows 10. Phase 4 (DevAI and DevTranslate) was verified by the owner on Windows 10. Phase 5 is implemented and awaits the owner's real-connection test: DevVPN, a front end for the VPN client built into Windows (VPN Gate public servers or your own IKEv2/SSTP/L2TP server). It is not complete until a real tunnel has been tested; see docs/TESTING-WINDOWS.md, Phase 5.
 
 ## Features
 
@@ -16,6 +16,7 @@ Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database 
 - DevAI sidebar (Ctrl+Shift+Y or the sparkle button): chat with Anthropic (Claude), OpenAI or Gemini using YOUR API key, plus page actions (summarize, ask about the page, analyze or explain a selection, extract JSON). Page text is sent only after you allow it for that site. See "DevAI and DevTranslate" below.
 - DevTranslate: translate a whole page or a selection into Uzbek, English, Russian, Turkish, German, French, Spanish or Chinese with Google Cloud Translation, your own LibreTranslate server, or your AI provider. "Show original" restores the page.
 - Settings at `devbrowser://settings/privacy`: filter lists, Do Not Track / Global Privacy Control headers, clear browsing data, ask where to save downloads. Later phases are listed in [docs/ROADMAP.md](docs/ROADMAP.md).
+- DevVPN (Windows only, toolbar network button and `devbrowser://settings/vpn`): creates and controls profiles in the VPN client built into Windows (L2TP/IPsec, SSTP, IKEv2) for public VPN Gate servers or your own server. It checks that Windows reports the tunnel as up AND that your public IP address changed before it says "Connected (verified)"; otherwise it says "not verified". The VPN applies to every program on the PC, VPN Gate servers are run by volunteers (do not use them for sensitive traffic), and there is no kill switch. Phase 5 is awaiting the owner's real-connection test.
 
 ## Prerequisites
 

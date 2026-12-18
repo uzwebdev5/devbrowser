@@ -1,7 +1,8 @@
-import { ArrowLeft, ArrowRight, Download, EllipsisVertical, KeyRound, RotateCw, Sparkles, ShieldAlert, ShieldCheck, Star, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, EllipsisVertical, KeyRound, Network, RotateCw, Sparkles, ShieldAlert, ShieldCheck, Star, X } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { zoomPercent } from '../../shared/browser/zoom';
 import { selectActiveTab, useBrowserStore } from '../stores/browser-store';
+import { vpnHeadline, vpnTone } from '../services/vpn';
 import { AddressBar } from './AddressBar';
 import { IconButton } from './IconButton';
 
@@ -10,6 +11,9 @@ export function Toolbar() {
   const api = window.devbrowser;
   const downloads = useBrowserStore((st) => st.downloads);
   const sidebarOpen = useBrowserStore((st) => st.sidebarOpen);
+  const vpn = useBrowserStore((st) => st.vpn);
+  const vpnTitle = !vpn ? 'DevVPN' : !vpn.supported ? 'DevVPN requires Windows' : `DevVPN: ${vpnHeadline(vpn.state)}`;
+  const vpnToneNow = vpn && vpn.supported ? vpnTone(vpn.state) : 'muted';
   const canBookmark = !!tab && /^https?:\/\//i.test(tab.url);
   const run = (p: Promise<unknown>): void => {
     p.catch((e: unknown) => console.error(e instanceof Error ? e.message : e));
@@ -81,6 +85,26 @@ export function Toolbar() {
       </IconButton>
       <IconButton label="DevAI sidebar (Ctrl+Shift+Y)" onClick={() => run(api.ai.toggleSidebar())} data-testid="ai-button" data-open={sidebarOpen ? 'true' : 'false'} className={sidebarOpen ? 'bg-hover' : ''}>
         <Sparkles size={16} className={sidebarOpen ? 'text-primary' : ''} />
+      </IconButton>
+      <IconButton
+        label={vpnTitle}
+        onClick={(e: MouseEvent<HTMLButtonElement>) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          run(api.vpn.togglePanel(r.right + 4, r.bottom + 2));
+        }}
+        className="relative"
+        data-testid="vpn-button"
+        data-vpn-phase={vpn?.state.phase ?? 'unknown'}
+        data-vpn-verification={vpn?.state.verification ?? 'none'}
+      >
+        <Network size={16} className={vpnToneNow === 'ok' ? 'text-ok' : vpnToneNow === 'warn' ? 'text-warn' : vpnToneNow === 'danger' ? 'text-danger' : 'text-muted'} />
+        {vpn?.supported && vpn.state.phase !== 'disconnected' && (
+          <span
+            className={`absolute right-1 top-1 h-2 w-2 rounded-full ${vpnToneNow === 'ok' ? 'bg-ok' : vpnToneNow === 'danger' ? 'bg-danger' : 'bg-warn'}`}
+            data-testid="vpn-dot"
+            aria-hidden="true"
+          />
+        )}
       </IconButton>
       <IconButton
         label="DevVault: saved logins for this page"

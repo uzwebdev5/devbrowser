@@ -51,6 +51,8 @@ export const invokeSchemas = {
     .strict(),
   'settings:get': Empty,
   'app:openPage': z.object({ page: z.enum(['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'vault']) }).strict(),
+  'vpn:chromeGet': Empty,
+  'vpn:togglePanel': z.object({ x: z.number().int().min(0).max(20_000), y: z.number().int().min(0).max(20_000) }).strict(),
   'bookmarks:toggleCurrent': TabRef,
   'suggest:query': z
     .object({ text: z.string().max(512), anchor: z.object({ x: z.number().min(0).max(20_000), y: z.number().min(0).max(20_000), width: z.number().min(50).max(4000) }).strict() })
@@ -114,6 +116,11 @@ export const invokeSchemas = {
     z.object({ type: z.literal('ai-consent-answer'), id: z.string().min(1).max(64), answer: z.enum(['once', 'always', 'cancel']) }).strict(),
     z.object({ type: z.literal('translate-popup-close') }).strict(),
     z.object({ type: z.literal('translate-popup-copy') }).strict(),
+    z.object({ type: z.literal('vpn-connect'), profileId: Id }).strict(),
+    z.object({ type: z.literal('vpn-disconnect') }).strict(),
+    z.object({ type: z.literal('vpn-cancel') }).strict(),
+    z.object({ type: z.literal('vpn-reconnect') }).strict(),
+    z.object({ type: z.literal('vpn-open-settings') }).strict(),
     z.object({ type: z.literal('close') }).strict(),
   ]),
 
@@ -209,6 +216,31 @@ export const invokeSchemas = {
   'aiSettings:setModel': z.object({ kind: z.enum(AI_KINDS), model: z.string().min(1).max(200) }).strict(),
   'aiSettings:revokeConsent': z.object({ origin: z.string().min(1).max(300), provider: z.string().min(1).max(64) }).strict(),
   'aiSettings:clearConsents': Empty,
+  'vpn:get': Empty,
+  'vpn:listServers': z.object({ refresh: z.boolean().optional() }).strict(),
+  'vpn:createProfile': z.discriminatedUnion('source', [
+    z.object({ source: z.literal('vpngate'), serverId: z.string().min(7).max(15), protocol: z.enum(['l2tp', 'sstp']) }).strict(),
+    z
+      .object({
+        source: z.literal('custom'),
+        label: z.string().min(1).max(60),
+        server: z.string().min(1).max(253),
+        protocol: z.enum(['l2tp', 'sstp', 'ikev2']),
+        auth: z.enum(['mschapv2', 'chap', 'pap']),
+        username: z.string().min(1).max(128),
+        password: Secret,
+        psk: z.string().max(256).optional(),
+      })
+      .strict(),
+  ]),
+  'vpn:deleteProfile': z.object({ id: Id }).strict(),
+  'vpn:removeOrphan': z.object({ name: z.string().min(1).max(64) }).strict(),
+  'vpn:connect': z.object({ id: Id }).strict(),
+  'vpn:disconnect': Empty,
+  'vpn:cancel': Empty,
+  'vpn:reconnect': Empty,
+  'vpn:setSettings': z.object({ verifyIp: z.boolean().optional(), ipEchoUrl: z.string().max(300).optional(), autoReconnect: z.boolean().optional() }).strict(),
+
   'translateSettings:get': Empty,
   'translateSettings:set': z
     .object({

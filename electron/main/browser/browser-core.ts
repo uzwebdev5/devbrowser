@@ -91,6 +91,7 @@ export interface WindowPrivacy {
 
 const SHIELD_PANEL = { width: 320, height: 372 };
 const CONSENT_PANEL = { width: 420, height: 318 };
+const VPN_PANEL = { width: 340, height: 392 };
 const TRANSLATE_PANEL = { width: 420, height: 300 };
 const PERMISSION_PANEL = { width: 392, height: 196 };
 
@@ -557,6 +558,48 @@ export class BrowserCore implements TabHost {
     void this.panel.show({ kind: 'shield', shield: this.shieldPopupState() }, { x: x - SHIELD_PANEL.width, y, ...SHIELD_PANEL });
   }
 
+  // ---------- DevVPN panel (the VPN itself lives in services.vpn, independent of this window) ----------
+  /** Toolbar VPN button: toggles the panel. (x, y) = bottom-right corner of the button, in window coordinates. */
+  toggleVpnPanel(x: number, y: number): void {
+    if (this.panel.current?.kind === 'vpn') {
+      this.panel.hide();
+      return;
+    }
+    if (this.panel.current?.kind === 'permission') return; // a prompt has priority
+    this.overlay.close();
+    void this.panel.show({ kind: 'vpn', vpn: this.opts.services.vpn.panelState() }, { x: x - VPN_PANEL.width, y, ...VPN_PANEL });
+  }
+
+  /** The VPN state changed: refresh the open panel and tell the toolbar. */
+  refreshVpn(): void {
+    const vpn = this.opts.services.vpn.panelState();
+    if (this.panel.current?.kind === 'vpn') this.panel.update({ kind: 'vpn', vpn });
+    this.send('vpn:state', vpn);
+  }
+
+  private handleVpnAction(action: PanelAction): void {
+    const vpn = this.opts.services.vpn;
+    const log = (e: unknown): void => console.error('[vpn]', e instanceof Error ? e.message : e);
+    switch (action.type) {
+      case 'vpn-connect':
+        void vpn.connect(action.profileId).catch(log);
+        break;
+      case 'vpn-disconnect':
+        void vpn.disconnect().catch(log);
+        break;
+      case 'vpn-cancel':
+        vpn.cancel();
+        break;
+      case 'vpn-reconnect':
+        void vpn.reconnect().catch(log);
+        break;
+      case 'vpn-open-settings':
+        this.panel.hide();
+        this.tabs.openInternal('settings', '/vpn');
+        break;
+    }
+  }
+
   handlePanelAction(action: PanelAction): void {
     const { shieldSites, permissions } = this.opts.privacy;
     const id = this.tabs.activeTabId();
@@ -591,7 +634,7 @@ export class BrowserCore implements TabHost {
         break;
       }
       case 'close':
-        if (this.panel.current?.kind === 'shield') this.panel.hide();
+        if (this.panel.current?.kind === 'shield' || this.panel.current?.kind === 'vpn') this.panel.hide();
         break;
       case 'ai-consent-answer': {
         const resolve = this.consentWaiters.get(action.id);
@@ -608,6 +651,13 @@ export class BrowserCore implements TabHost {
         break;
       case 'translate-popup-copy':
         if (this.popup?.result) clipboard.writeText(this.popup.result);
+        break;
+      case 'vpn-connect':
+      case 'vpn-disconnect':
+      case 'vpn-cancel':
+      case 'vpn-reconnect':
+      case 'vpn-open-settings':
+        this.handleVpnAction(action);
         break;
       case 'login-save':
       case 'login-never':

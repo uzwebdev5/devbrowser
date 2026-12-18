@@ -26,4 +26,4 @@ export function openMemoryDatabase(): Db {
 }
 
 export type { Db } from './connection';
-export { createRepositories, MemoryPermissionStore, NullDownloadRepository, type Repositories } from './repositories';
+export { createRepositories, MemoryPermissionStore, NullDownloadRepository, type Repositories, type VpnRepository, type VpnProfileRow, type VpnProfileConfig, type NewVpnProfile } from './repositories';

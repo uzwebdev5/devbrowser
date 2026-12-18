@@ -34,6 +34,7 @@ export function App() {
       api.on('workspaces:state', (w) => store.setWorkspaces(w)),
       api.on('translate:bar', (b) => store.setTranslateBar(b)),
       api.on('ai:sidebarOpen', (o) => store.setSidebarOpen(o)),
+      api.on('vpn:state', (v) => store.setVpn(v)),
       api.on('ui:command', (c) => {
         if (c === 'focus-address') useBrowserStore.getState().requestAddressFocus();
         else useBrowserStore.getState().openFind();
@@ -41,6 +42,7 @@ export function App() {
     ];
     api.tabs.list().then((s) => store.setTabs(s.tabs, s.activeId, s.canReopenClosed)).catch(console.error);
     api.settings.get().then((s) => store.setSettings(s)).catch(console.error);
+    api.vpn.get().then((v) => store.setVpn(v)).catch(console.error);
     api.downloads.summary().then((d) => store.setDownloads(d)).catch(console.error);
     if (!incognito) api.workspaces.get().then((w) => store.setWorkspaces(w)).catch(console.error);
     return () => offs.forEach((off) => off());

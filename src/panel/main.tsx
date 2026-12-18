@@ -1,10 +1,12 @@
-import { Mic, Camera, MapPin, Bell, AppWindow, ClipboardPaste, ClipboardCopy, ShieldCheck, ShieldOff, EyeOff, KeyRound } from 'lucide-react';
+import { Network, Mic, Camera, MapPin, Bell, AppWindow, ClipboardPaste, ClipboardCopy, ShieldCheck, ShieldOff, EyeOff, KeyRound } from 'lucide-react';
 import { StrictMode, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PERMISSION_LABELS, type PermissionKind } from '../../shared/privacy/permissions';
 import type { PanelAction, PanelState, PermissionPromptState, ShieldPopupState } from '../../shared/privacy/types';
 import type { SaveLoginPromptState } from '../../shared/vault/types';
 import { LANGUAGE_NAMES, type ConsentPromptState, type TranslatePopupState } from '../../shared/ai/types';
+import { VERIFICATION_TEXT, VPN_SYSTEM_WIDE_NOTE, formatDuration, vpnHeadline, vpnTone } from '../services/vpn';
+import { VPN_PROTOCOL_LABELS, type VpnPanelState } from '../../shared/vpn/types';
 import '../styles/index.css';
 
 const send = (a: PanelAction): void => {
@@ -256,6 +258,116 @@ function TranslatePopup({ t }: { t: TranslatePopupState }) {
   );
 }
 
+function VpnPopup({ v }: { v: VpnPanelState }) {
+  const [selected, setSelected] = useState<string>('');
+  const [now, setNow] = useState(() => Date.now());
+  const st = v.state;
+  useEffect(() => {
+    if (st.phase !== 'connected') return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [st.phase]);
+  useEffect(() => {
+    if (!selected || !v.profiles.some((p) => p.id === selected)) setSelected(st.profileId ?? v.profiles[0]?.id ?? '');
+  }, [v.profiles, st.profileId, selected]);
+  const tone = v.supported ? vpnTone(st) : 'muted';
+  const toneClass = tone === 'ok' ? 'text-ok' : tone === 'warn' ? 'text-warn' : tone === 'danger' ? 'text-danger' : 'text-muted';
+  const busy = st.phase === 'connecting' || st.phase === 'reconnecting' || st.phase === 'disconnecting';
+  const live = st.phase === 'connected' || st.phase === 'reconnecting';
+  const btn = 'h-8 rounded-lg border border-line px-3 hover:bg-hover disabled:opacity-40';
+  return (
+    <div className="flex h-full flex-col overflow-auto rounded-xl border border-line bg-elevated p-4 text-[13px] text-fg shadow-xl" data-testid="vpn-popup" data-phase={st.phase} data-verification={st.verification ?? 'none'}>
+      <div className="mb-2 flex items-center gap-2">
+        <Network size={20} className={toneClass} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-semibold">DevVPN</div>
+          <div className={`truncate text-[12px] ${toneClass}`} data-testid="vpn-status">
+            {v.supported ? vpnHeadline(st) : 'DevVPN requires Windows'}
+          </div>
+        </div>
+        <button type="button" className="text-[12px] text-muted hover:text-fg" onClick={() => send({ type: 'close' })}>
+          Close
+        </button>
+      </div>
+
+      {!v.supported ? (
+        <p className="text-muted">DevVPN uses the VPN client built into Windows, so it is not available on this system. Nothing is simulated.</p>
+      ) : (
+        <>
+          {st.phase === 'connected' && st.verification && (
+            <p className={`mb-2 rounded-lg border border-line px-2 py-1 text-[12px] ${st.verification === 'verified' || st.verification === 'disabled' ? 'text-ok' : 'text-warn'}`} data-testid="vpn-verification">
+              {VERIFICATION_TEXT[st.verification]}
+            </p>
+          )}
+          {(st.phase === 'error' || (st.phase === 'reconnecting' && st.message) || (st.phase === 'disconnected' && st.reason === 'user_cancelled')) && st.message && (
+            <div className="mb-2 rounded-lg border border-line px-2 py-1 text-[12px]" data-testid="vpn-message" data-reason={st.reason ?? ''}>
+              <div className={st.phase === 'error' ? 'text-danger' : 'text-warn'}>{st.message}</div>
+              {st.hint && <div className="mt-1 text-muted">{st.hint}</div>}
+            </div>
+          )}
+          {st.profileLabel && st.phase !== 'disconnected' && (
+            <dl className="mb-2 grid grid-cols-[88px_1fr] gap-x-2 gap-y-0.5 text-[12px]" data-testid="vpn-info">
+              <dt className="text-muted">Server</dt>
+              <dd className="break-all" data-testid="vpn-server">{st.serverAddress}</dd>
+              <dt className="text-muted">Protocol</dt>
+              <dd>{st.protocol ? VPN_PROTOCOL_LABELS[st.protocol] : ''}</dd>
+              {st.phase === 'connected' && (
+                <>
+                  <dt className="text-muted">Connected</dt>
+                  <dd data-testid="vpn-duration">{st.connectedAt ? formatDuration(now - st.connectedAt) : 'since before DevBrowser started'}</dd>
+                  <dt className="text-muted">Public IP</dt>
+                  <dd data-testid="vpn-ip">{st.publicIp ?? 'unknown'}{st.previousIp && st.publicIp && st.previousIp !== st.publicIp ? ` (was ${st.previousIp})` : ''}</dd>
+                </>
+              )}
+            </dl>
+          )}
+
+          {!live && !busy && (
+            v.profiles.length === 0 ? (
+              <p className="mb-2 text-muted">No VPN profile yet. Add one from a VPN Gate server or your own server in settings.</p>
+            ) : (
+              <select className="mb-2 h-8 w-full rounded-lg border border-line bg-surface px-2" value={selected} onChange={(e) => setSelected(e.target.value)} aria-label="VPN profile" data-testid="vpn-profile-select">
+                {v.profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            )
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {(st.phase === 'disconnected' || st.phase === 'error') && (
+              <button type="button" className="h-8 rounded-lg bg-primary px-3 text-white disabled:opacity-40" disabled={!selected || v.profiles.length === 0} data-testid="vpn-connect" onClick={() => send({ type: 'vpn-connect', profileId: selected })}>
+                Connect
+              </button>
+            )}
+            {st.phase === 'error' && st.reason === 'dropped' && st.profileId && (
+              <button type="button" className={btn} data-testid="vpn-reconnect" onClick={() => send({ type: 'vpn-reconnect' })}>
+                Reconnect
+              </button>
+            )}
+            {(st.phase === 'connecting' || st.phase === 'reconnecting') && (
+              <button type="button" className={btn} data-testid="vpn-cancel" onClick={() => send({ type: 'vpn-cancel' })}>
+                Cancel
+              </button>
+            )}
+            {(st.phase === 'connected' || st.phase === 'reconnecting') && (
+              <button type="button" className="h-8 rounded-lg bg-primary px-3 text-white" data-testid="vpn-disconnect" onClick={() => send({ type: 'vpn-disconnect' })}>
+                Disconnect
+              </button>
+            )}
+            <button type="button" className={btn} data-testid="vpn-open-settings" onClick={() => send({ type: 'vpn-open-settings' })}>
+              VPN settings
+            </button>
+          </div>
+          <p className="mt-auto pt-2 text-[11px] text-muted">{VPN_SYSTEM_WIDE_NOTE}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Panel() {
   const [state, setState] = useState<PanelState | null>(null);
   useEffect(() => window.devbrowserPanel.onState(setState), []);
@@ -276,6 +388,7 @@ function Panel() {
   if (state.kind === 'save-login') return <SaveLoginPrompt p={state.login} />;
   if (state.kind === 'ai-consent') return <AiConsent c={state.consent} />;
   if (state.kind === 'translate') return <TranslatePopup t={state.translate} />;
+  if (state.kind === 'vpn') return <VpnPopup v={state.vpn} />;
   return <PermissionPrompt p={state.prompt} />;
 }
 

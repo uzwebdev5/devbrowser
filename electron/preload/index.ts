@@ -50,6 +50,7 @@ const api: DevBrowserApi = {
   },
   ai: { toggleSidebar: () => call('ai:toggleSidebar') },
   translate: { barAction: (tabId, action) => call('translate:barAction', { tabId, action }) },
+  vpn: { get: () => call('vpn:chromeGet'), togglePanel: (x, y) => call('vpn:togglePanel', { x: Math.round(x), y: Math.round(y) }) },
   vault: { openMenu: (x, y) => call('vault:openMenu', { x: Math.round(x), y: Math.round(y) }) },
   bookmarks: { toggleCurrent: (tabId) => call('bookmarks:toggleCurrent', { tabId }) },
   suggest: {

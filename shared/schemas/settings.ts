@@ -44,6 +44,11 @@ export const SETTINGS_SCHEMAS = {
   'translate.never_languages': z.array(z.string().min(1).max(16)).max(100),
   'translate.never_sites': z.array(z.string().min(1).max(253)).max(1000),
   'translate.store_excerpts': z.boolean(),
+  /** DevVPN: check the public IP before/after connecting (opt-out), the HTTPS echo endpoint, bounded auto-reconnect, and the one-time consent to create Windows VPN profiles. */
+  'vpn.verify_ip': z.boolean(),
+  'vpn.ip_echo_url': z.string().min(1).max(300),
+  'vpn.auto_reconnect': z.boolean(),
+  'vpn.system_confirmed': z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMAS;
@@ -70,6 +75,10 @@ export const SETTING_DEFAULTS: { [K in SettingKey]: SettingValue<K> } = {
   'translate.never_languages': [],
   'translate.never_sites': [],
   'translate.store_excerpts': false,
+  'vpn.verify_ip': true,
+  'vpn.ip_echo_url': 'https://api.ipify.org?format=json',
+  'vpn.auto_reconnect': true,
+  'vpn.system_confirmed': false,
 };
 
 export function isSettingKey(key: string): key is SettingKey {

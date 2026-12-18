@@ -25,6 +25,7 @@ import type {
   TranslationHistoryDto,
   TranslateLanguage,
 } from '../ai/types';
+import type { VpnCreateProfileRequest, VpnOverviewDto, VpnPanelState, VpnProfileDto, VpnServerListDto, VpnSettingsDto, VpnStateDto } from '../vpn/types';
 import type { GeneratorOptions, VaultEntryDetailDto, VaultEntrySummaryDto, VaultImportPreviewDto, VaultStatusDto } from '../vault/types';
 
 /** Payload type for each main -> chrome UI event channel. */
@@ -38,6 +39,7 @@ export interface EventPayloads {
   'workspaces:state': WorkspacesState;
   'translate:bar': TranslateBarState;
   'ai:sidebarOpen': boolean;
+  'vpn:state': VpnPanelState;
 }
 
 export interface SuggestState {
@@ -61,7 +63,7 @@ export interface PanelEventPayloads {
 export interface PageEventPayloads {
   'downloads:updated': DownloadDto[];
   /** Another part of the browser changed data this page shows: reload it. */
-  'data:changed': 'history' | 'bookmarks' | 'newtab' | 'shield' | 'permissions' | 'workspaces' | 'vault';
+  'data:changed': 'history' | 'bookmarks' | 'newtab' | 'shield' | 'permissions' | 'workspaces' | 'vault' | 'vpn';
 }
 
 export interface ImportExportResult {
@@ -132,6 +134,11 @@ export interface DevBrowserApi {
   };
   translate: {
     barAction(tabId: string, action: TranslateBarAction): Promise<void>;
+  };
+  vpn: {
+    get(): Promise<VpnPanelState>;
+    /** Toolbar VPN button: opens/closes the DevVPN panel (anchor = button's bottom-right corner). */
+    togglePanel(x: number, y: number): Promise<void>;
   };
   vault: {
     /** Key button: native menu with the logins for the active page (anchor = button's bottom-right corner). */
@@ -336,6 +343,18 @@ export interface PageApi {
     test(id: TranslateProviderId): Promise<{ ok: boolean; error: string | null; settings: TranslateSettingsDto }>;
     history(): Promise<TranslationHistoryDto[]>;
     clearHistory(): Promise<void>;
+  };
+  vpn: {
+    get(): Promise<VpnOverviewDto>;
+    listServers(refresh?: boolean): Promise<VpnServerListDto>;
+    createProfile(req: VpnCreateProfileRequest): Promise<VpnProfileDto>;
+    deleteProfile(id: string): Promise<void>;
+    removeOrphan(name: string): Promise<void>;
+    connect(id: string): Promise<VpnStateDto>;
+    disconnect(): Promise<VpnStateDto>;
+    cancel(): Promise<void>;
+    reconnect(): Promise<VpnStateDto>;
+    setSettings(patch: { verifyIp?: boolean; ipEchoUrl?: string; autoReconnect?: boolean }): Promise<VpnSettingsDto>;
   };
   on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void;
 }

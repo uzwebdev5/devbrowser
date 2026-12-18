@@ -18,6 +18,7 @@ import { ConsentService } from './ai/consent';
 import { createProviderFactory } from './ai/factory';
 import { SecretBox } from './ai/key-store';
 import type { FetchLike } from './ai/provider';
+import { VpnService, type VpnServiceOptions } from './vpn/vpn-service';
 import { TranslateService, type TranslateTestEndpoints } from './translate/translate-service';
 import type { AiProviderKind } from '../../shared/ai/types';
 import { DEFAULT_WORKSPACE_ID } from '../../shared/data/types';
@@ -42,6 +43,7 @@ export interface AppServices {
   ai: AiService;
   consent: ConsentService;
   translate: TranslateService;
+  vpn: VpnService;
 }
 
 export interface ServiceOptions {
@@ -62,6 +64,8 @@ export interface ServiceOptions {
   aiFetch?: FetchLike;
   /** TEST ONLY: base URLs of local mock servers (gated in index.ts like DEVBROWSER_TEST_LISTS). */
   aiTestEndpoints?: { baseUrls?: Partial<Record<AiProviderKind, string>> } & TranslateTestEndpoints;
+  /** DevVPN: Electron-bound or test-injected pieces (connection reset hook; fakes in tests). */
+  vpn?: Partial<Pick<VpnServiceOptions, 'resetConnections' | 'runner' | 'platform' | 'system' | 'fetchText' | 'timers' | 'manager'>>;
   log?: (msg: string) => void;
 }
 
@@ -115,5 +119,13 @@ export function createServices(o: ServiceOptions): AppServices {
     ...(o.aiFetch ? { fetch: o.aiFetch } : {}),
     ...(o.aiTestEndpoints ? { testEndpoints: { ...(o.aiTestEndpoints.google ? { google: o.aiTestEndpoints.google } : {}), ...(o.aiTestEndpoints.libretranslate ? { libretranslate: o.aiTestEndpoints.libretranslate } : {}) } } : {}),
   });
-  return { ai, consent, translate, workspaces, vault, db: o.db, repos, settings, settingsStore, engines, history, bookmarks, session, sessionWriter, downloads, suggest, newtab, privacy };
+  const vpn = new VpnService({
+    repo: repos.vpn,
+    settings,
+    box,
+    fetch: o.aiFetch ?? ((url, init) => fetch(url, init)),
+    ...(o.log ? { log: o.log } : {}),
+    ...o.vpn,
+  });
+  return { vpn, ai, consent, translate, workspaces, vault, db: o.db, repos, settings, settingsStore, engines, history, bookmarks, session, sessionWriter, downloads, suggest, newtab, privacy };
 }

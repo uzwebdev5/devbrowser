@@ -78,6 +78,8 @@ async function main(): Promise<void> {
   const services = createServices({
     aiFetch: ((url, init) => net.fetch(url, init as never)) as FetchLike,
     ...(aiTest ? { aiTestEndpoints: aiTest, ...(vaultProtector.available() ? {} : { aiProtector: new EphemeralTestProtector() }) } : {}),
+    // DevVPN: after connecting, drop pooled sockets so the IP check cannot reuse a connection that predates the tunnel.
+    vpn: { resetConnections: () => session.defaultSession.closeAllConnections() },
     privacy: { fetch: listFetch(), prompter: promptRouter },
     vaultProtector,
     db: opened.db,
@@ -270,6 +272,8 @@ async function main(): Promise<void> {
   privacy.lists.start();
 
   await appCore.start();
+  // The Windows VPN outlives the app: if a DevBrowser profile is already connected, show it (never claims verification).
+  void services.vpn.init().catch((e: unknown) => console.error('[vpn] startup check failed:', e instanceof Error ? e.message : e));
   if (opened.recoveredFrom) {
     void dialog.showMessageBox({
       type: 'warning',

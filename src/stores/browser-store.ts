@@ -4,6 +4,7 @@ import type { DownloadsSummary } from '../../shared/downloads/types';
 import type { BrowserSettings } from '../../shared/ipc/contract';
 import type { TranslateBarState } from '../../shared/ai/types';
 import type { WorkspacesState } from '../../shared/workspaces/types';
+import type { VpnPanelState } from '../../shared/vpn/types';
 
 /**
  * Renderer-side cache of main-owned state (main is the source of truth).
@@ -19,6 +20,7 @@ interface BrowserState {
   workspaces: WorkspacesState;
   translateBar: TranslateBarState;
   sidebarOpen: boolean;
+  vpn: VpnPanelState | null;
   findOpen: boolean;
   findResult: FindResult | null;
   /** Incremented to ask the address bar to take focus. */
@@ -34,6 +36,7 @@ interface BrowserState {
   setWorkspaces(w: WorkspacesState): void;
   setTranslateBar(b: TranslateBarState): void;
   setSidebarOpen(v: boolean): void;
+  setVpn(v: VpnPanelState): void;
   setFindResult(r: FindResult | null): void;
   openFind(): void;
   closeFind(): void;
@@ -51,6 +54,7 @@ export const useBrowserStore = create<BrowserState>((set) => ({
   workspaces: { workspaces: [], activeId: '' },
   translateBar: { kind: 'none' },
   sidebarOpen: false,
+  vpn: null,
   findOpen: false,
   findResult: null,
   addressFocusToken: 0,
@@ -72,6 +76,7 @@ export const useBrowserStore = create<BrowserState>((set) => ({
   setWorkspaces: (workspaces) => set({ workspaces }),
   setTranslateBar: (translateBar) => set({ translateBar }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+  setVpn: (vpn) => set({ vpn }),
   setFindResult: (findResult) => set({ findResult }),
   openFind: () => set((s) => ({ findOpen: true, findFocusToken: s.findFocusToken + 1 })),
   closeFind: () => set({ findOpen: false, findResult: null }),

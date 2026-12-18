@@ -41,6 +41,10 @@ jobs:
 
       - name: Test
         run: npm test
+        env:
+          # Windows runner only: runs tests/integration/vpn-windows.test.ts, which creates, reads back and removes
+          # DevBrowser-named VPN profiles with the real VpnClient cmdlets. It never connects anywhere.
+          DEVBROWSER_WIN_INTEGRATION: ${{ matrix.os == 'windows-latest' && '1' || '' }}
 
       - name: Build
         run: npm run build

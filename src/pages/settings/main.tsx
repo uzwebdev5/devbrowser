@@ -4,13 +4,14 @@ import { PERMISSION_LABELS, type PermissionKind } from '../../../shared/privacy/
 import type { ClearDataRequest, FilterListDto, PermissionEntryDto, PrivacySettingsDto, ShieldSettingsDto } from '../../../shared/privacy/types';
 import { Workspaces } from './workspaces';
 import { AiSettings, Translation } from './ai';
+import { VpnSettings } from './vpn';
 import { Btn, ErrorNote, cleanError, inputClass, useLoader } from '../common/ui';
 
-type Route = '/privacy' | '/permissions' | '/workspaces' | '/ai';
+type Route = '/privacy' | '/permissions' | '/workspaces' | '/ai' | '/vpn';
 
 function routeFromPath(path: string): Route {
   const p = path.replace(/\/+$/, '');
-  return p === '/permissions' ? '/permissions' : p === '/workspaces' ? '/workspaces' : p === '/ai' ? '/ai' : '/privacy';
+  return p === '/permissions' ? '/permissions' : p === '/workspaces' ? '/workspaces' : p === '/ai' ? '/ai' : p === '/vpn' ? '/vpn' : '/privacy';
 }
 
 function Switch({ on, onChange, label, testId }: { on: boolean; onChange: (v: boolean) => void; label: string; testId?: string }) {
@@ -425,6 +426,7 @@ function Settings() {
         </h1>
         {item('/workspaces', 'Workspaces', 'nav-workspaces')}
         {item('/ai', 'AI and translation', 'nav-ai')}
+        {item('/vpn', 'DevVPN', 'nav-vpn')}
         {item('/privacy', 'Privacy and security', 'nav-privacy')}
         {item('/permissions', 'Site permissions', 'nav-permissions')}
       </nav>
@@ -446,6 +448,13 @@ function Settings() {
               <AiSettings />
               <h3 className="mb-2 mt-6 text-[15px] font-semibold">DevTranslate</h3>
               <Translation />
+            </>
+          ) : route === '/vpn' ? (
+            <>
+              <h2 className="mb-4 text-xl font-semibold" data-testid="route-title">
+                DevVPN
+              </h2>
+              <VpnSettings />
             </>
           ) : route === '/privacy' ? (
             <>

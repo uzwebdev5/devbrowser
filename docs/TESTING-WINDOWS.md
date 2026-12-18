@@ -275,3 +275,34 @@ You need your own API key for at least one provider (Anthropic, OpenAI or Gemini
 - [ ] Open a page in another language: a bar offers to translate. "Never translate this language" and "Never on this site" work. Check the Translation history list in settings; it holds no page text unless you turn on excerpts.
 - [ ] Unplug the network (or use a wrong key) and translate: an error is shown, the page keeps its original text, and no fake translation appears.
 - [ ] Check your provider's usage page and note the cost of this test.
+
+## Phase 5: DevVPN
+
+Needs a real Windows 10/11 PC and internet access. This phase uses the free **VPN Gate** project (University of Tsukuba, https://www.vpngate.net), so no account is needed. Public volunteer servers: do not open banking or password sites while connected, and expect some servers to be dead. The VPN applies to the WHOLE PC while it is connected. Phase 5 is only "complete" after the checks below pass with a real server; note exactly what happens, including failures. You do not need to run PowerShell or `rasdial` yourself.
+
+Before you start, open Windows Settings > Network & Internet > VPN and note which profiles exist. DevBrowser must only add and remove profiles named `DevBrowser - ...`.
+
+Connecting
+- [ ] Open `devbrowser://settings/vpn` (toolbar network button > "VPN settings", or Settings > DevVPN). Status says "Not connected". Under "Connection checks" the IP check is on.
+- [ ] Press "Load server list". A table of servers appears with country, ping, speed, score and log policy; the limitations text is above it. Filter by a country near you, protocol "L2TP/IPsec", sort by speed. (If it says the download failed, copy the message: the HTTPS list address could not be verified from the development container.)
+- [ ] Press "Add profile" on a server with a low ping. A Windows dialog asks you to confirm creating a VPN profile. Press Cancel once: nothing is created (check Windows Settings > VPN). Press "Add profile" again and confirm: a profile named `DevBrowser - xxxxxxxxxxxx` appears in the DevBrowser list AND in Windows Settings > Network > VPN. Write down the Windows name.
+- [ ] Before connecting, open a tab to https://api.ipify.org (or any "what is my IP" site) and write down your IP.
+- [ ] Press Connect (settings page or the toolbar button's panel). Status goes Connecting... then either "Connected (verified)" with a NEW public IP shown, or an error. Write down which. If it says "Connected - not verified", copy the whole text and the IP values.
+- [ ] While connected, open the ipify tab again and reload: the IP must equal the one DevBrowser shows, and differ from the one you wrote down. Browse a normal site. Check Windows Settings > VPN: the profile shows "Connected". The toolbar button has a green dot; the panel shows server, protocol, running time and public IP.
+- [ ] Press Disconnect. Status returns to "Not connected", Windows shows the profile as disconnected, and your original IP is back on the ipify tab.
+- [ ] Try again with another server using SSTP (change the protocol filter to SSTP, add a profile, connect). Note whether it works and the exact messages if not. Public servers fail often: try up to three different ones before reporting a failure.
+
+Failure handling
+- [ ] Add a "Custom server" profile with a wrong password for a server you know (or use a VPN Gate server's address with user name `vpn` and password `wrong`, protocol SSTP). Connect: a clear "user name or password rejected (error 691)" message appears and the state is "Connection problem", never "Connected".
+- [ ] Press Connect, then press Cancel quickly: it stops, status says the connection was cancelled, and Windows shows no connected VPN.
+- [ ] Connect to a working server. Unplug the network cable or switch Wi-Fi off for about 20 seconds, then restore it. Expected: the panel shows "Reconnecting..." with "attempt 1 of 3" (at most 3 attempts), then either "Connected" again or "Connection problem" with a Reconnect button. It must never loop forever. Write down what you saw and how long it took.
+- [ ] Try an L2TP server behind NAT if you hit Windows error 809: the message explains the NAT problem and Microsoft's documented registry fix (KB926179) but DevBrowser does NOT change the registry itself. Pick an SSTP server instead if this happens.
+- [ ] Turn off "Check my public IP" in the settings and connect: the label says the IP check is off and never shows "verified". Turn it back on. Optionally set the IP check address to something unreachable (`https://127.0.0.1:1/`): after connecting the label says "Connected - not verified" with the reason, not "verified".
+- [ ] Close DevBrowser while connected and start it again: it shows the VPN as connected (not verified: started while connected) and Disconnect works.
+
+Cleanup
+- [ ] Delete every DevBrowser VPN profile in the settings page (confirm the question). Check Windows Settings > Network > VPN: the `DevBrowser - ...` profiles are gone and the profiles you noted at the start are untouched.
+- [ ] If a profile named `DevBrowser - ...` is ever listed under "Remove from Windows" in the settings page (a profile Windows has but DevBrowser has no record of), remove it there and confirm it disappears from Windows Settings > VPN.
+
+Report: Windows version, the VPN Gate servers you tried (country, protocol), what each state said, any error text with the "RAS" number, and the IPs you saw. Items marked "[verify on Windows]" in the code (cmdlet parameters, rasdial output) are exercised by this list.
+
