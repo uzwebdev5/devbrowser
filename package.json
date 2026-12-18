@@ -12,21 +12,23 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "postinstall": "node scripts/postinstall.mjs",
-    "rebuild": "electron-rebuild -f -w better-sqlite3"
+    "rebuild": "electron-rebuild -f -w better-sqlite3",
+    "icons": "electron scripts/make-icons.cjs --no-sandbox",
+    "dist:dir": "npm run build && electron-builder --dir --publish never -c.electronDist=node_modules/electron/dist",
+    "dist:win": "npm run build && electron-builder --win nsis portable --x64 --publish never",
+    "test:e2e": "npm run build && playwright test --trace off",
+    "perf": "node scripts/perf-bench.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.22.0",
     "@ghostery/adblocker": "2.20.3",
     "better-sqlite3": "13.2.0",
-    "electron": "45.8.1",
-    "lucide-react": "1.94.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "zod": "4.6.7",
-    "zustand": "5.1.0"
+    "electron-updater": "6.8.11",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@electron/rebuild": "4.2.1",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/better-sqlite3": "9.6.0",
     "@types/jsdom": "30.0.0",
@@ -34,11 +36,30 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.8.1",
+    "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
     "jsdom": "31.3.0",
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vite": "8.4.4",
-    "vitest": "5.1.2"
-  }
+    "vitest": "5.1.2",
+    "zustand": "5.1.0"
+  },
+  "overrides": {
+    "tar": "8.1.9",
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
+  },
+  "author": "DevBrowser contributors",
+  "homepage": "https://github.com/uzwebdev5/devbrowser",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/uzwebdev5/devbrowser.git"
+  },
+  "license": "UNLICENSED"
 }

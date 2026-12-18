@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, clipboard, dialog, net, powerMonitor, safeStorage, session, shell } from 'electron';
 import { BrowserCore } from './browser/browser-core';
@@ -33,6 +33,8 @@ import { BROWSING_PARTITION, UI_PARTITION, hardenSession } from './sessions/hard
 // A packaged build ignores the variable completely, so setting it can never weaken a shipped app.
 if (app.isPackaged || process.env['DEVBROWSER_TEST'] !== '1') app.enableSandbox();
 registerSchemePrivileges();
+// Windows groups the taskbar button, notifications and the installer shortcuts by this id (electron-builder appId).
+if (process.platform === 'win32') app.setAppUserModelId('com.devbrowser.app');
 
 const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
 const isDev = !app.isPackaged && !!devServerUrl;
@@ -272,6 +274,7 @@ async function main(): Promise<void> {
   privacy.lists.start();
 
   await appCore.start();
+  smokeExitIfRequested(userData);
   // The Windows VPN outlives the app: if a DevBrowser profile is already connected, show it (never claims verification).
   void services.vpn.init().catch((e: unknown) => console.error('[vpn] startup check failed:', e instanceof Error ? e.message : e));
   if (opened.recoveredFrom) {
@@ -281,6 +284,22 @@ async function main(): Promise<void> {
       detail: `Your previous data was kept at:\n${opened.recoveredFrom}`,
     });
   }
+}
+
+/**
+ * PACKAGED SMOKE RUN ONLY (CI install/uninstall job, docs/CI.md). When the packaged app is started with
+ * DEVBROWSER_SMOKE_QUIT=1 it writes `smoke-ok.json` into its user-data folder once the window is up, then quits.
+ * An unpackaged run ignores it (DEVBROWSER_TEST is the unpackaged switch); it opens nothing and exposes nothing, so
+ * setting it can only make the app exit right after start.
+ */
+function smokeExitIfRequested(userData: string): void {
+  if (!app.isPackaged || process.env['DEVBROWSER_SMOKE_QUIT'] !== '1') return;
+  try {
+    writeFileSync(join(userData, 'smoke-ok.json'), JSON.stringify({ ok: true, version: app.getVersion(), electron: process.versions.electron, packaged: true }));
+  } catch (e) {
+    console.error('[smoke] could not write marker:', e instanceof Error ? e.message : e);
+  }
+  setTimeout(() => app.quit(), 1500);
 }
 
 async function confirmDangerous(name: string): Promise<boolean> {

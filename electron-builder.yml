@@ -1,0 +1,94 @@
+# electron-builder 26.18.0 (pinned). Build commands: `npm run dist:win` (NSIS + portable), `npm run dist:dir` (unpacked).
+# Nothing here is a secret. Code signing is configured ONLY through environment variables, see docs/RELEASE.md.
+appId: com.devbrowser.app # pending owner review (ARCHITECTURE.md item 75)
+productName: DevBrowser
+copyright: Copyright (c) 2026 DevBrowser contributors
+directories:
+  output: release
+  buildResources: assets/branding
+
+# Minimal package: only the Vite/electron-vite output and package.json. Production dependencies (better-sqlite3,
+# @ghostery/adblocker, @anthropic-ai/sdk, electron-updater, zod) are added by electron-builder from node_modules;
+# renderer-only libraries (react, ...) are bundled by Vite and live in devDependencies, so they are not shipped.
+files:
+  - out/**/*
+  - package.json
+  - '!**/*.map'
+  - '!**/*.d.{ts,mts,cts}'
+  - '!**/node_modules/zod/src/**'
+  - '!**/node_modules/better-sqlite3/prebuilds/{darwin,linuxmusl}-*.node'
+  - '!**/node_modules/better-sqlite3/prebuilds/*-arm64.node'
+  - '!**/*.md'
+  - '!**/{test,tests,__tests__,docs,doc,example,examples,.github}/**'
+  - '!**/node_modules/better-sqlite3/{deps,src}/**'
+  - '!**/node_modules/better-sqlite3/build/**'
+  - '!**/node_modules/*/{CHANGELOG,CHANGELOG.md,README,README.md,readme.md,LICENSE.md}'
+
+asar: true
+# A native module cannot be loaded from inside app.asar. better-sqlite3 is N-API; electron-builder still rebuilds it
+# against the Electron in use (npmRebuild) so the .node file always matches the packaged runtime.
+asarUnpack:
+  - '**/node_modules/better-sqlite3/**/*.node'
+npmRebuild: true
+nodeGypRebuild: false
+electronLanguages: [en-US]
+
+# Electron fuses, flipped by electron-builder after packaging (needs @electron/fuses, installed with electron-builder).
+# Each of these is supported by Electron 45. See docs/SECURITY-REVIEW.md.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+  grantFileProtocolExtraPrivileges: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  icon: assets/branding/icon.ico
+  executableName: DevBrowser
+  artifactName: DevBrowser-${version}-${arch}-${target}.${ext}
+  requestedExecutionLevel: asInvoker
+  legalTrademarks: DevBrowser
+  # Updates come from GitHub Releases (D11). Builds are UNSIGNED for now, so there is no publisher to verify; the updater
+  # still checks the sha512 in latest.yml. Set verifyUpdateCodeSignature to true once builds are signed (docs/RELEASE.md).
+  verifyUpdateCodeSignature: false
+  signAndEditExecutable: true
+  # Signing is driven by environment variables when present (see docs/RELEASE.md); with none set, the build is unsigned.
+  # Options consumed from the environment by electron-builder: CSC_LINK, CSC_KEY_PASSWORD (certificate file or base64)
+  # or the azureSignOptions block below (AZURE_* variables) when a signing config is added.
+  # Version metadata shown on the exe (Properties -> Details). ProductVersion/FileVersion come from package.json.
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  allowElevation: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: DevBrowser
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  include: assets/branding/installer.nsh
+  installerIcon: assets/branding/icon.ico
+  uninstallerIcon: assets/branding/icon.ico
+  installerHeaderIcon: assets/branding/icon.ico
+  uninstallDisplayName: DevBrowser
+  artifactName: DevBrowser-Setup-${version}-${arch}.${ext}
+  differentialPackage: false
+
+portable:
+  artifactName: DevBrowser-${version}-${arch}-portable.${ext}
+
+# Update feed: GitHub Releases of uzwebdev5/devbrowser. `--publish never` is always passed by the npm scripts; no
+# release or tag is ever created by a build.
+publish:
+  provider: github
+  owner: uzwebdev5
+  repo: devbrowser
+  releaseType: release
