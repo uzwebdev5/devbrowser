@@ -4,13 +4,15 @@ DevBrowser is a privacy-focused, AI-assisted desktop browser built on Electron, 
 
 ## Status
 
-Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Phase 2 (privacy) is implemented: DevShield request blocking, incognito windows, a permission manager and a privacy settings page.
+Phase 1 is done: the browser shell, tabs, navigation, the local SQLite database with migrations, history, bookmarks, downloads and session restore. Phase 2 (privacy) is done: DevShield request blocking, incognito windows, a permission manager and a privacy settings page. Phase 3 is implemented and awaits Windows verification: workspaces and DevVault, the built-in password manager.
 
 ## Features
 
 - DevShield: blocks requests that match filter lists (EasyList, EasyPrivacy, a malware list and your own lists or rules). Lists are downloaded on your computer when you press "Update now" or automatically once a day; none are bundled. Per-site and global switches, and a count of blocked requests per tab. It does not block every ad or tracker and does not hide page elements.
 - Incognito windows (Ctrl+Shift+N): separate in-memory storage, no history, download list or session restore; everything is cleared when the window closes.
 - Site permissions (camera, microphone, location, notifications, pop-ups, clipboard) with prompts and a page to review them.
+- Workspaces: named groups of tabs with an icon and colour (Ctrl+Shift+1..9 to switch, switcher in the tab strip, manage at `devbrowser://settings/workspaces`). Each keeps its own tabs, can scope bookmarks and a search engine, and can be isolated with its own cookies and storage.
+- DevVault (`devbrowser://vault`, key button in the toolbar): local password manager protected by a master password and a recovery key, with a generator, auto-lock, save-login prompt, fill on the exact site only, CSV import and encrypted export. The master password cannot be reset; keep the recovery key safe.
 - Settings at `devbrowser://settings/privacy`: filter lists, Do Not Track / Global Privacy Control headers, clear browsing data, ask where to save downloads. Later phases are listed in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Prerequisites

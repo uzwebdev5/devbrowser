@@ -334,3 +334,36 @@ Phase 1A and Phase 1B items; all APPROVED by owner on 2026-12-17 (numbering kept
 
 Made where the approved docs were silent; each is the most conservative option and easy to reverse. Phase 2 items 23-33 were approved on 2026-12-18 (above). Phase 3 items are numbered from 34.
 
+34. **Workspace switching destroys views.** A switch saves the current tab set, then closes every tab view and lazily restores the target's saved tabs; tabs are not kept alive in the background (memory and isolation first; background media stops on switch). **(pending owner review)**
+
+35. **Workspace delete.** Needs an in-page confirmation (main checks a literal `confirmed: true`) and an explicit choice: move its scoped bookmarks and saved tabs to a chosen workspace, or delete them. History rows are re-homed to the fallback workspace. The last workspace cannot be deleted. Deleting the default moves the default flag. **(pending owner review)**
+
+36. **Isolation flag change.** Needs a second explicit confirmation when tabs are open (the first call returns the open-tab count); tabs reload in the new partition; cookies and storage are NOT migrated. Deleting an isolated workspace clears its storage via session APIs and may leave an empty partition folder (Windows file locks make deleting it unsafe). **(pending owner review)**
+
+37. **What stays global.** History (one list, attributed to a workspace id), downloads, site permissions, DevShield overrides and Clear browsing data (which acts on the default session only). Isolated workspaces therefore share history, permissions and shield settings with the others. Stated in the settings page. **(pending owner review)**
+
+38. **Bookmark scope.** Each bookmark is visible in all workspaces or one; folders are always global. New bookmarks default to "this workspace"; existing bookmarks stayed global. **(pending owner review)**
+
+39. **Workspace shortcut.** Ctrl+Shift+1..9 switches to the Nth workspace (physical digit key); a per-workspace search engine overrides the global one; at most 24 workspaces. **(pending owner review)**
+
+40. **Vault record format.** One AES-256-GCM payload per entry (origin, title, username, password, notes) with AAD binding id and format; origin lookup by HMAC under an HKDF index key; the DEK is wrapped by the scrypt key and by the recovery key, and the password-wrapped copy is additionally encrypted with `safeStorage` when real OS protection exists (Linux `basic_text` counts as none). This replaces the DeviceSecret sketch in SECURITY.md section 4; the UI states which protection is active. **(pending owner review)**
+
+41. **Unlock throttling and header validation.** 5 free attempts, then 2^(n-5) s up to 300 s, persisted in the header; header KDF parameters must be a power of two N at or above 2^16 so a tampered header cannot weaken the KDF. **(pending owner review)**
+
+42. **Own strength estimator, no zxcvbn.** Advisory score 0-4; master password must be 12+ characters and score at least 2. **(pending owner review)**
+
+43. **Vault timings.** Auto-lock default 5 min (1/5/15/30/60/never), clipboard clear after 30 s only if unchanged (SECURITY.md sketch said 20 s), revealed password hides after 10 s, 30-day encrypted-backup reminder instead of automatic backup files. **(pending owner review)**
+
+44. **Capture and fill scope.** Top frame, http(s) only, trusted `submit` events only (no password-change or multi-step flows); fill only after the user picks an account in the toolbar key menu; exact origin, https or loopback http; a form or `formaction` pointing to another registrable domain blocks the fill with a warning. The registrable-domain check uses a small built-in suffix list, not the full Public Suffix List. **(pending owner review)**
+
+45. **Incognito and the vault.** No save prompts in private windows; fill only when the vault is unlocked and the user picks the account. **(pending owner review)**
+
+46. **Vault page and key button.** `devbrowser://vault` is an internal page whose IPC is bound to that host only; the toolbar key button opens a native menu (like the workspace switcher) so it can sit above the page view; the save-login prompt is an overlay panel. **(pending owner review)**
+
+47. **Import behaviour.** CSV rows with non-https origins (except loopback) or empty passwords are skipped and reported; entries identical in origin, username and password are not duplicated; plaintext CSV export needs master-password re-entry; `.dvvault` files use their own passphrase and KDF header. **(pending owner review)**
+
+48. **Test-only control server.** `DEVBROWSER_TEST_CONTROL_PORT` starts an HTTP listener on 127.0.0.1 exposing tab state, the fill action and the pending save prompt, only for unpackaged runs with `DEVBROWSER_TEST=1`; it cannot return secrets. Used by the Xvfb smoke test because native menus and panels cannot be driven via CDP. **(pending owner review)**
+
+49. **safeStorage async API.** The vault uses `isAsyncEncryptionAvailable` / `encryptStringAsync` / `decryptStringAsync` (the sync ones are deprecated in Electron 45); availability is probed once at startup and cached. **(pending owner review)**
+
+50. **Internal page list.** `vault` was added to the internal page hosts the user may open (web pages still cannot navigate to any `devbrowser:` URL). **(pending owner review)**

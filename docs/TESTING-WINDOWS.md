@@ -206,6 +206,43 @@ Check each one with focus in a web page and again with focus in the address bar.
 - [ ] Visit a few sites and log in to one. Open the clear browsing data dialog. Choose last hour, then clear. Check that history for that hour is gone.
 - [ ] Clear all data. The login on the test site is gone (you are asked to log in again).
 
+## Phase 3: Workspaces and DevVault
+
+Needs the latest build (`git pull`, `npm install`, `npm run build`, `npm start`). Tick each box or write what happened.
+
+### Workspaces
+
+- [ ] The tab strip shows a workspace button with the current workspace icon and colour. Click it: a menu lists all workspaces, the current one is marked, and there are items to create and manage.
+- [ ] Open two sites in Personal. Switch to Development. The tabs change (a New Tab page). Open another site. Switch back to Personal: your two sites come back and the Development site is gone from the strip.
+- [ ] Press Ctrl+Shift+2 and Ctrl+Shift+1. The workspace changes each time (number = position in the list).
+- [ ] Settings > Workspaces: create "Test" with an icon and colour. It shows up in the switcher. Rename it, change the colour. Both show everywhere.
+- [ ] Create a workspace with "Isolated" on. Log in to any site you use in Personal: you are NOT logged in there. Log in, switch to Personal, and you are not logged in as that account there either.
+- [ ] Turn "Isolated" on or off for a workspace with open tabs: a confirmation says the tabs reload and cookies do not move. Cancel leaves everything unchanged. Confirm reloads the tabs.
+- [ ] Delete an isolated workspace that holds a login. It asks you to choose: move bookmarks and saved tabs to another workspace, or delete them. After deleting, create a workspace and visit the same site: no login is left. No error about files in use appears.
+- [ ] Try to delete the last remaining workspace: it is refused.
+- [ ] Bookmarks page: add a bookmark "for this workspace" and one for "all workspaces". Switch workspaces: the first one is only visible in its own workspace.
+- [ ] Set a different search engine for one workspace. Searching from the address bar there uses it; other workspaces keep the old one.
+- [ ] New Tab page: the workspace selector switches workspace.
+- [ ] Quit and restart: the last active workspace and its tabs are restored.
+
+### DevVault
+
+- [ ] Open the key button in the toolbar or the app menu > DevVault. Set up a master password (the strength meter reacts; a weak one is refused). A recovery key is shown once; write it down and confirm.
+- [ ] **DPAPI check.** Open the vault Settings tab > Security details. The line "OS key store protection" should say "active (DPAPI on Windows)". If it says "not active (master password only)", write that down. Then quit, restart and unlock: it must work. Report the unlock time (how long the button spins).
+- [ ] Add a login by hand. Copy its password; paste somewhere, wait 30 seconds, paste again: the clipboard is empty. Copy again, then copy something else yourself: your own text is not removed after 30 seconds.
+- [ ] Log in on a real https site with a test account. A "Save login?" panel appears over the page with the site name. Try "Not now" once, "Never for this site" once (the site is listed in vault Settings and the panel stops appearing), and "Save" once.
+- [ ] Lock the vault from its page. Unlock with a wrong password: refused. Unlock with the right one: works. After 5 wrong tries a waiting time is shown.
+- [ ] Open the saved site's login page, click the key button, pick the account: the fields are filled, nothing is submitted. On another website the saved login is NOT offered.
+- [ ] Log in once on a site over plain http (not localhost): no save prompt, no fill.
+- [ ] Press Win+L to lock Windows, unlock Windows, open DevBrowser: the vault is locked.
+- [ ] Set auto-lock to 1 minute and leave the app alone: it locks by itself.
+- [ ] Change the master password; all logins still open. Then lock and unlock with the recovery key (Locked screen > "Use recovery key") and set a new password.
+- [ ] Import a Chrome password CSV (Chrome > Settings > Passwords > Export). A preview lists the rows and what was skipped; commit imports them. Delete the CSV afterwards.
+- [ ] Export an encrypted backup, wipe nothing, then import it again: duplicates are not created.
+- [ ] Plain CSV export asks for the master password and shows a strong warning before it writes the file.
+- [ ] Open the vault in a private window: no save prompts appear.
+- [ ] Win+V (clipboard history): note whether a copied password stays in the Windows history. This is a known limitation; just record it.
+
 ## Known limitations
 
 From the project docs (see [DEVBROWSER.md](../DEVBROWSER.md), [SECURITY.md](SECURITY.md) section 9, [ARCHITECTURE.md](ARCHITECTURE.md)):

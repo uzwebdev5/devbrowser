@@ -354,3 +354,12 @@ Creates `filter_lists`, `shield_settings`, `blocked_requests`, `permissions`. De
 - `blocked_requests`: hourly aggregates (`bucket_ts`, `page_host`, `request_host`, `category`, `count`, unique on the first four) instead of one row per request; written in batches every 5 s or 500 rows in one transaction, pruned after 30 days, never written for incognito.
 - `permissions`: unique per (origin, permission); permissions are camera, microphone, geolocation, notifications, popups, clipboard-read, clipboard-write; setting is allow or deny ("ask" means no row).
 - New `browser_settings` keys: `privacy.send_gpc` (default true), `downloads.ask_where` (default false).
+
+## 9. Implementation status (Phase 3, migration 0003_workspaces_vault)
+
+- `workspaces`: new column `search_engine_id` (nullable, FK `search_engines`, ON DELETE SET NULL): per-workspace search engine override. The partition string is still derived (`persist:ws-<id>` when `isolated = 1`, otherwise `persist:default`).
+- `workspace_tabs`: new table as in 2.3, plus `is_active` and `zoom_level`; saved for the workspace being left on every switch and kept in step with each session snapshot of the active workspace. `nav_history_json` is reserved and not written yet. Deleting a workspace either moves these rows to another workspace or deletes them (user's explicit choice).
+- `password_vault`: new table. `kind` is `header` (one row, partial unique index) or `entry`. Differences from 2.9: no `format_version`, `last_used_at` or separate `title` columns; `nonce` is CHECKed to 12 bytes and `tag` to 16 bytes; the whole record is one ciphertext; the header payload is JSON with KDF parameters, salt, `protection`, wrapped keys and the failed-attempt counter. A test scans the database and WAL for sentinel secrets.
+- `bookmarks.workspace_id` (existing column, now used): NULL = visible in every workspace, an id = that workspace only. Folders are always global. New bookmarks default to "this workspace"; existing rows stayed global.
+- New `browser_settings` keys: `workspace.active`, `vault.autolock_minutes` (default 5), `vault.never_save` (JSON list of origins), `vault.last_backup_at`.
+- Deleting a workspace runs in one transaction: scoped bookmarks and saved tabs move or are deleted, history rows are re-homed to the fallback workspace, and the default flag moves if needed.
