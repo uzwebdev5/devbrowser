@@ -293,7 +293,7 @@ function CustomBox({ o, act }: { o: VpnOverviewDto; act: (p: Promise<unknown>) =
           </select>
           {protocol === 'ikev2' ? (
             <p className="text-[12px] text-muted" data-testid="vpn-ikev2-auth">
-              IKEv2 uses EAP (Windows' default, EAP-MSCHAPv2) with the user name and password below. Windows does not allow MS-CHAPv2, CHAP or PAP for IKEv2. Whether rasdial can supply the EAP password is [verify on Windows]; if connecting fails, connect this profile from Windows Settings > Network > VPN. For certificate-based IKEv2, create the profile in Windows Settings.
+              IKEv2 uses EAP (Windows' default, EAP-MSCHAPv2) with the user name and password below. Windows does not allow MS-CHAPv2, CHAP or PAP for IKEv2. Whether rasdial can supply the EAP password is [verify on Windows]; if connecting fails, connect this profile from Windows Settings → Network → VPN. For certificate-based IKEv2, create the profile in Windows Settings.
             </p>
           ) : (
             <select className={inputClass} value={auth === 'eap' ? 'mschapv2' : auth} onChange={(e) => setAuth(e.target.value as VpnAuthMethod)} aria-label="Authentication method">
