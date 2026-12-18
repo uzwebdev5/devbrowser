@@ -1,4 +1,7 @@
-import { clipboard, dialog, ipcMain, type WebContents } from 'electron';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { app, clipboard, dialog, ipcMain, shell, type WebContents } from 'electron';
+import type { AboutInfoDto, TabsSettingsDto, UpdateStateDto } from '../../../shared/updates/types';
 import { accessFor } from '../../../shared/ipc/channels';
 import { exactOrigin } from '../../../shared/privacy/origin';
 import type { PrivacySettingsDto, ShieldSettingsDto } from '../../../shared/privacy/types';
@@ -26,6 +29,26 @@ function parse(url: string): URL | null {
   } catch {
     return null;
   }
+}
+
+function aboutInfo(updates: UpdateStateDto): AboutInfoDto {
+  return {
+    name: 'DevBrowser',
+    version: app.getVersion(),
+    electron: process.versions.electron ?? '',
+    chromium: process.versions.chrome ?? '',
+    node: process.versions.node,
+    v8: process.versions.v8,
+    platform: process.platform,
+    arch: process.arch,
+    packaged: app.isPackaged,
+    licensesAvailable: app.isPackaged && existsSync(join(process.resourcesPath, 'LICENSES.chromium.html')),
+    updates,
+  };
+}
+
+function tabsSettingsDto(services: AppServices): TabsSettingsDto {
+  return { discardEnabled: services.settings.get('tabs.discard_enabled'), discardMinutes: services.settings.get('tabs.discard_minutes') };
 }
 
 function originOf(url: string): string {
@@ -519,6 +542,29 @@ export function registerIpcHandlers(
       c.refreshVpn();
       c.tabs.sendToInternalPages(['settings'], 'data:changed', 'vpn');
     }
+  });
+  // ----- About and updates (settings page). The updater never installs by itself; download needs the explicit call. -----
+  const { updates } = services;
+  updates.onChange(() => {
+    for (const c of cores.all()) c.tabs.sendToInternalPages(['settings'], 'data:changed', 'updates');
+  });
+  reg.handle('about:get', () => aboutInfo(updates.state()));
+  reg.handle('about:openLicenses', () => {
+    const file = join(process.resourcesPath, 'LICENSES.chromium.html');
+    if (app.isPackaged && existsSync(file)) shell.showItemInFolder(file);
+  });
+  reg.handle('updates:check', () => updates.check(true));
+  reg.handle('updates:download', () => updates.download());
+  reg.handle('updates:install', () => ({ installing: updates.install() }));
+  reg.handle('updates:setAutoCheck', (r) => {
+    services.settings.set('updates.auto_check', r.enabled);
+    return updates.state();
+  });
+  reg.handle('tabsSettings:get', () => tabsSettingsDto(services));
+  reg.handle('tabsSettings:set', (r) => {
+    if (r.discardEnabled !== undefined) services.settings.set('tabs.discard_enabled', r.discardEnabled);
+    if (r.discardMinutes !== undefined) services.settings.set('tabs.discard_minutes', r.discardMinutes);
+    return tabsSettingsDto(services);
   });
   reg.handle('vpn:get', () => vpn.overview());
   reg.handle('vpn:listServers', (r) => vpnCall(() => vpn.listServers(r.refresh === true)));

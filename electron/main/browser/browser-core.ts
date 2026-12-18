@@ -992,6 +992,10 @@ export class BrowserCore implements TabHost {
       { label: 'DevAI sidebar', accelerator: 'Ctrl+Shift+Y', click: () => this.onShortcut('toggle-ai') },
       { label: 'DevVault (passwords)', click: () => this.tabs.openInternal('vault') },
       { label: 'Settings and privacy', click: () => this.tabs.openInternal('settings', '/privacy') },
+      ...(['available', 'downloaded'].includes(this.opts.services.updates.state().phase)
+        ? ([{ label: this.opts.services.updates.state().phase === 'downloaded' ? 'Update ready: restart to install' : 'Update available', click: () => this.tabs.openInternal('settings', '/about') }] as MenuItemConstructorOptions[])
+        : []),
+      { label: 'About DevBrowser', click: () => this.tabs.openInternal('settings', '/about') },
       ...(this.opts.workspaceSupport && !this.incognito
         ? ([
             {

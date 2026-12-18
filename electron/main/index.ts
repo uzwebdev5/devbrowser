@@ -84,6 +84,13 @@ async function main(): Promise<void> {
     vpn: { resetConnections: () => session.defaultSession.closeAllConnections() },
     privacy: { fetch: listFetch(), prompter: promptRouter },
     vaultProtector,
+    updates: {
+      packaged: app.isPackaged,
+      currentVersion: app.getVersion(),
+      // electron-updater is loaded only in a packaged build (it reads resources/app-update.yml, which only exists there).
+      loadUpdater: async () => (await import('electron-updater')).autoUpdater as never,
+      onDownloaded: (version) => void promptRestartForUpdate(version, () => services.updates.install()),
+    },
     db: opened.db,
     userDataDir: userData,
     partition: BROWSING_PARTITION,
@@ -265,6 +272,7 @@ async function main(): Promise<void> {
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => {
     privacy.lists.stop();
+    services.updates.stop();
     privacy.recorder.dispose();
   });
 
@@ -275,6 +283,7 @@ async function main(): Promise<void> {
 
   await appCore.start();
   smokeExitIfRequested(userData);
+  if (!smokeRequested()) services.updates.start();
   // The Windows VPN outlives the app: if a DevBrowser profile is already connected, show it (never claims verification).
   void services.vpn.init().catch((e: unknown) => console.error('[vpn] startup check failed:', e instanceof Error ? e.message : e));
   if (opened.recoveredFrom) {
@@ -292,14 +301,31 @@ async function main(): Promise<void> {
  * An unpackaged run ignores it (DEVBROWSER_TEST is the unpackaged switch); it opens nothing and exposes nothing, so
  * setting it can only make the app exit right after start.
  */
+function smokeRequested(): boolean {
+  return app.isPackaged && process.env['DEVBROWSER_SMOKE_QUIT'] === '1';
+}
+
 function smokeExitIfRequested(userData: string): void {
-  if (!app.isPackaged || process.env['DEVBROWSER_SMOKE_QUIT'] !== '1') return;
+  if (!smokeRequested()) return;
   try {
     writeFileSync(join(userData, 'smoke-ok.json'), JSON.stringify({ ok: true, version: app.getVersion(), electron: process.versions.electron, packaged: true }));
   } catch (e) {
     console.error('[smoke] could not write marker:', e instanceof Error ? e.message : e);
   }
   setTimeout(() => app.quit(), 1500);
+}
+
+/** An update the user agreed to download is ready: ask before restarting (never installs silently). */
+async function promptRestartForUpdate(version: string, install: () => boolean): Promise<void> {
+  const { response } = await dialog.showMessageBox({
+    type: 'info',
+    buttons: ['Restart to update', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+    message: `DevBrowser ${version} is ready to install.`,
+    detail: 'Restart DevBrowser to finish updating. Your tabs are restored afterwards. If you choose Later, the update is installed only when you restart it from Settings > About.',
+  });
+  if (response === 0) install();
 }
 
 async function confirmDangerous(name: string): Promise<boolean> {

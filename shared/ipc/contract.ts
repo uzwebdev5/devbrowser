@@ -241,6 +241,15 @@ export const invokeSchemas = {
   'vpn:reconnect': Empty,
   'vpn:setSettings': z.object({ verifyIp: z.boolean().optional(), ipEchoUrl: z.string().max(300).optional(), autoReconnect: z.boolean().optional() }).strict(),
 
+  'about:get': Empty,
+  'about:openLicenses': Empty,
+  'updates:check': Empty,
+  'updates:download': Empty,
+  'updates:install': Empty,
+  'updates:setAutoCheck': z.object({ enabled: z.boolean() }).strict(),
+  'tabsSettings:get': Empty,
+  'tabsSettings:set': z.object({ discardEnabled: z.boolean().optional(), discardMinutes: z.number().int().min(1).max(1440).optional() }).strict(),
+
   'translateSettings:get': Empty,
   'translateSettings:set': z
     .object({

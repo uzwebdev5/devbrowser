@@ -5,12 +5,15 @@ import type { ClearDataRequest, FilterListDto, PermissionEntryDto, PrivacySettin
 import { Workspaces } from './workspaces';
 import { AiSettings, Translation } from './ai';
 import { VpnSettings } from './vpn';
+import { About, Performance } from './about';
 import { Btn, ErrorNote, cleanError, inputClass, useLoader } from '../common/ui';
 
-type Route = '/privacy' | '/permissions' | '/workspaces' | '/ai' | '/vpn';
+type Route = '/privacy' | '/permissions' | '/workspaces' | '/ai' | '/vpn' | '/about' | '/performance';
 
 function routeFromPath(path: string): Route {
   const p = path.replace(/\/+$/, '');
+  if (p === '/about') return '/about';
+  if (p === '/performance') return '/performance';
   return p === '/permissions' ? '/permissions' : p === '/workspaces' ? '/workspaces' : p === '/ai' ? '/ai' : p === '/vpn' ? '/vpn' : '/privacy';
 }
 
@@ -429,6 +432,8 @@ function Settings() {
         {item('/vpn', 'DevVPN', 'nav-vpn')}
         {item('/privacy', 'Privacy and security', 'nav-privacy')}
         {item('/permissions', 'Site permissions', 'nav-permissions')}
+        {item('/performance', 'Performance', 'nav-performance')}
+        {item('/about', 'About and updates', 'nav-about')}
       </nav>
       <main className="min-w-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-3xl px-6 py-6">
@@ -448,6 +453,20 @@ function Settings() {
               <AiSettings />
               <h3 className="mb-2 mt-6 text-[15px] font-semibold">DevTranslate</h3>
               <Translation />
+            </>
+          ) : route === '/about' ? (
+            <>
+              <h2 className="mb-4 text-xl font-semibold" data-testid="route-title">
+                About and updates
+              </h2>
+              <About />
+            </>
+          ) : route === '/performance' ? (
+            <>
+              <h2 className="mb-4 text-xl font-semibold" data-testid="route-title">
+                Performance
+              </h2>
+              <Performance />
             </>
           ) : route === '/vpn' ? (
             <>

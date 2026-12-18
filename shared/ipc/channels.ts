@@ -172,6 +172,14 @@ export const PAGE_CHANNEL_HOSTS = {
   'vpn:cancel': ['settings'],
   'vpn:reconnect': ['settings'],
   'vpn:setSettings': ['settings'],
+  'about:get': ['settings'],
+  'updates:check': ['settings'],
+  'updates:download': ['settings'],
+  'updates:install': ['settings'],
+  'updates:setAutoCheck': ['settings'],
+  'about:openLicenses': ['settings'],
+  'tabsSettings:get': ['settings'],
+  'tabsSettings:set': ['settings'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type PageInvokeChannel = keyof typeof PAGE_CHANNEL_HOSTS;

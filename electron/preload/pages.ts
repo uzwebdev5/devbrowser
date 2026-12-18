@@ -143,6 +143,20 @@ if (isInternalPage) {
       reconnect: () => call('vpn:reconnect'),
       setSettings: (patch) => call('vpn:setSettings', patch),
     },
+    about: {
+      get: () => call('about:get'),
+      openLicenses: () => call('about:openLicenses'),
+    },
+    updates: {
+      check: () => call('updates:check'),
+      download: () => call('updates:download'),
+      install: () => call('updates:install'),
+      setAutoCheck: (enabled) => call('updates:setAutoCheck', { enabled }),
+    },
+    tabsSettings: {
+      get: () => call('tabsSettings:get'),
+      set: (patch) => call('tabsSettings:set', patch),
+    },
     on<E extends keyof PageEventPayloads>(event: E, callback: (payload: PageEventPayloads[E]) => void): () => void {
       return subscribe(pageEventChannelSet, event, callback);
     },

@@ -49,6 +49,12 @@ export const SETTINGS_SCHEMAS = {
   'vpn.ip_echo_url': z.string().min(1).max(300),
   'vpn.auto_reconnect': z.boolean(),
   'vpn.system_confirmed': z.boolean(),
+  /** Updates: background checks (opt-out; nothing is downloaded or installed without the user) and the last check time. */
+  'updates.auto_check': z.boolean(),
+  'updates.last_checked_at': z.number().int().min(0).nullable(),
+  /** Inactive-tab discard (Phase 6): free memory of background tabs after N idle minutes; 0 is not allowed, use the switch. */
+  'tabs.discard_enabled': z.boolean(),
+  'tabs.discard_minutes': z.number().int().min(1).max(1440),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMAS;
@@ -79,6 +85,10 @@ export const SETTING_DEFAULTS: { [K in SettingKey]: SettingValue<K> } = {
   'vpn.ip_echo_url': 'https://api.ipify.org?format=json',
   'vpn.auto_reconnect': true,
   'vpn.system_confirmed': false,
+  'updates.auto_check': true,
+  'updates.last_checked_at': null,
+  'tabs.discard_enabled': true,
+  'tabs.discard_minutes': 30,
 };
 
 export function isSettingKey(key: string): key is SettingKey {

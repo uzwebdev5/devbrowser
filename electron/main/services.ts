@@ -18,6 +18,7 @@ import { ConsentService } from './ai/consent';
 import { createProviderFactory } from './ai/factory';
 import { SecretBox } from './ai/key-store';
 import type { FetchLike } from './ai/provider';
+import { UpdateManager, type UpdateManagerDeps } from './updates/update-manager';
 import { VpnService, type VpnServiceOptions } from './vpn/vpn-service';
 import { TranslateService, type TranslateTestEndpoints } from './translate/translate-service';
 import type { AiProviderKind } from '../../shared/ai/types';
@@ -44,6 +45,7 @@ export interface AppServices {
   consent: ConsentService;
   translate: TranslateService;
   vpn: VpnService;
+  updates: UpdateManager;
 }
 
 export interface ServiceOptions {
@@ -66,6 +68,8 @@ export interface ServiceOptions {
   aiTestEndpoints?: { baseUrls?: Partial<Record<AiProviderKind, string>> } & TranslateTestEndpoints;
   /** DevVPN: Electron-bound or test-injected pieces (connection reset hook; fakes in tests). */
   vpn?: Partial<Pick<VpnServiceOptions, 'resetConnections' | 'runner' | 'platform' | 'system' | 'fetchText' | 'timers' | 'manager'>>;
+  /** Updates: packaged flag, version, updater loader (Electron-bound, injected). Defaults to disabled. */
+  updates?: Pick<UpdateManagerDeps, 'packaged' | 'currentVersion' | 'loadUpdater'> & Partial<Pick<UpdateManagerDeps, 'onDownloaded' | 'startupDelayMs' | 'intervalMs'>>;
   log?: (msg: string) => void;
 }
 
@@ -127,5 +131,14 @@ export function createServices(o: ServiceOptions): AppServices {
     ...(o.log ? { log: o.log } : {}),
     ...o.vpn,
   });
-  return { vpn, ai, consent, translate, workspaces, vault, db: o.db, repos, settings, settingsStore, engines, history, bookmarks, session, sessionWriter, downloads, suggest, newtab, privacy };
+  const updates = new UpdateManager({
+    packaged: false,
+    currentVersion: '0.0.0',
+    loadUpdater: () => Promise.reject(new Error('updater not configured')),
+    ...o.updates,
+    getAutoCheck: () => settings.get('updates.auto_check'),
+    setLastChecked: (ts) => settings.set('updates.last_checked_at', ts),
+    ...(o.log ? { log: o.log } : {}),
+  });
+  return { updates, vpn, ai, consent, translate, workspaces, vault, db: o.db, repos, settings, settingsStore, engines, history, bookmarks, session, sessionWriter, downloads, suggest, newtab, privacy };
 }
