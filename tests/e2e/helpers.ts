@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
@@ -50,7 +51,11 @@ export async function startFixture(): Promise<Fixture> {
     hits,
     // `localhost` (not 127.0.0.1) so the pages are http://localhost:PORT, a regular secure-enough host for tests.
     url: (path, host = 'localhost') => `http://${host}:${port}${path}`,
-    close: () => new Promise<void>((r) => server.close(() => r())),
+    close: () =>
+      new Promise<void>((r) => {
+        server.close(() => r());
+        server.closeAllConnections();
+      }),
   };
 }
 
@@ -67,6 +72,46 @@ export interface Launched {
   quit(): Promise<void>;
   /** Kills the process the hard way (simulates a crash: no clean-shutdown flag). */
   crash(): Promise<void>;
+}
+
+const running = new Set<number>();
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Kills a process AND its children (Electron's GPU/utility/renderer processes hold profile files open), then waits until it is gone. */
+export async function killTree(pid: number): Promise<void> {
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else {
+      // Children first (pkill -P), then the parent.
+      try {
+        execFileSync('pkill', ['-KILL', '-P', String(pid)], { stdio: 'ignore' });
+      } catch {
+        /* no children */
+      }
+      process.kill(pid, 'SIGKILL');
+    }
+  } catch {
+    /* already gone */
+  }
+  for (let i = 0; i < 100 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
+  // Give the OS a moment to release the file handles of the dead tree.
+  await new Promise((r) => setTimeout(r, process.platform === 'win32' ? 1500 : 200));
+}
+
+/** Kills every app still running (call from afterAll so nothing keeps the Playwright worker alive). */
+export async function killAll(): Promise<void> {
+  for (const pid of [...running]) {
+    await killTree(pid);
+    running.delete(pid);
+  }
 }
 
 let nextPort = 47600 + Math.floor(Math.random() * 300);
@@ -92,6 +137,8 @@ export async function launch(opts: { userData?: string; env?: Record<string, str
     } as Record<string, string>,
     timeout: 60_000,
   });
+  const appPid = app.process().pid;
+  if (appPid) running.add(appPid);
   const findPage = async (match: (url: string) => boolean): Promise<Page> => {
     for (let i = 0; i < 100; i++) {
       const p = app.windows().find((w) => match(w.url()));
@@ -132,6 +179,11 @@ export async function launch(opts: { userData?: string; env?: Record<string, str
         .catch(() => undefined);
       const t0 = Date.now();
       await exited;
+      if (proc.pid) {
+        if (alive(proc.pid)) await killTree(proc.pid);
+        running.delete(proc.pid);
+        await new Promise((r) => setTimeout(r, process.platform === 'win32' ? 1500 : 0));
+      }
       if (process.env['E2E_DEBUG']) console.log('quit waited', Date.now() - t0, 'exitCode', proc.exitCode);
     },
     async crash() {
@@ -141,15 +193,23 @@ export async function launch(opts: { userData?: string; env?: Record<string, str
         proc.once('exit', () => resolve());
         setTimeout(resolve, 20_000);
       });
-      if (proc.pid) process.kill(proc.pid, 'SIGKILL');
+      if (proc.pid) {
+        await killTree(proc.pid);
+        running.delete(proc.pid);
+      }
       await exited;
     },
   };
   return l;
 }
 
+/** Removes a profile directory. Never throws: a cleanup failure must not mask the real test result. */
 export function cleanup(userData: string): void {
-  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  try {
+    rmSync(userData, { recursive: true, force: true, maxRetries: 30, retryDelay: 300 });
+  } catch (e) {
+    console.warn('e2e cleanup warning:', userData, e instanceof Error ? e.message : e);
+  }
 }
 
 /** Read-only look into the profile database (use only after the app has quit, so WAL is checkpointed or readable). */

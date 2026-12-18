@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { chromeApi, cleanup, launch, startFixture, type Fixture, type Launched } from './helpers';
+import { chromeApi, cleanup, killAll, launch, startFixture, type Fixture, type Launched } from './helpers';
 
 let fx: Fixture;
 test.beforeAll(async () => {
   fx = await startFixture();
 });
 test.afterAll(async () => {
+  await killAll();
   await fx.close();
 });
 
