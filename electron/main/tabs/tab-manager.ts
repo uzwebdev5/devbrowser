@@ -16,6 +16,8 @@ import {
 import { IpcHandlerError } from '../ipc/registry';
 import { registerRole } from '../security/guards';
 import { errorPageUrl } from '../security/internal-pages';
+import { sadTabMessage } from '../../../shared/browser/sad-tab';
+import { DIRTY_INPUT_PROBE, discardVerdict } from '../../../shared/browser/discard';
 
 /** What the TabManager needs from the window that hosts the page views. */
 export interface TabHost {
@@ -51,6 +53,8 @@ export interface TabHost {
   pageNavigating?(tabId: string): void;
   pageLoaded?(tabId: string): void;
   tabDestroyed?(tabId: string): void;
+  /** Inactive-tab discard settings (read on every sweep, so the settings page takes effect at once). */
+  discardPolicy?(): { enabled: boolean; idleMs: number };
   /** Right-click inside page content with a text selection (returns nothing; the host may show a native menu). */
   pageSelectionMenu?(tabId: string, selectionText: string): void;
 }
@@ -69,6 +73,9 @@ interface Runtime {
   lastVisitUrl: string | null;
   /** URLs that turned into downloads: their aborted navigation must not show an error page. */
   downloadUrls: Set<string>;
+  /** Back/forward list kept when the page is discarded; restored on activation. */
+  discardedHistory: { entries: Electron.NavigationEntry[]; index: number } | null;
+  discarded: boolean;
 }
 
 const POPUP_WINDOW_MS = 3000;
@@ -211,6 +218,24 @@ export class TabManager {
   }
 
   // ---------- lifecycle ----------
+  /** A fresh, unloaded tab view. An unloaded view costs no renderer process (measured: docs/PERFORMANCE.md). */
+  private newView(): WebContentsView {
+    const view = new WebContentsView({
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webviewTag: false,
+        session: this.session,
+        // Untrusted content. The preload exposes nothing unless the document is one of our internal pages.
+        preload: this.pagePreloadPath,
+        spellcheck: true,
+      },
+    });
+    registerRole(view.webContents, 'tab');
+    return view;
+  }
+
   create(
     opts: {
       url?: string;
@@ -225,19 +250,7 @@ export class TabManager {
     const url = opts.url ?? NEW_TAB_URL;
     if (!isAllowedUserNavigation(url)) throw new IpcHandlerError('INVALID_ARGUMENT', 'URL not allowed');
     const id = this.state.create({ ...opts, url });
-    const view = new WebContentsView({
-      webPreferences: {
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        webviewTag: false,
-        session: this.session,
-        // Untrusted content. The preload exposes nothing unless the document is one of our internal pages.
-        preload: this.pagePreloadPath,
-        spellcheck: true,
-      },
-    });
-    registerRole(view.webContents, 'tab');
+    const view = this.newView();
     this.runtimes.set(id, {
       view,
       failedUrl: null,
@@ -247,6 +260,8 @@ export class TabManager {
       lastVisitId: null,
       lastVisitUrl: null,
       downloadUrls: new Set(),
+      discardedHistory: null,
+      discarded: false,
     });
     this.wire(id, view.webContents);
     if (opts.deferred) {
@@ -378,6 +393,8 @@ export class TabManager {
   }
 
   destroyAll(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.sweepTimer = null;
     for (const id of [...this.runtimes.keys()]) this.destroyView(id);
   }
 
@@ -400,9 +417,111 @@ export class TabManager {
     if (rt.pendingUrl) {
       const url = rt.pendingUrl;
       rt.pendingUrl = null;
-      void rt.view.webContents.loadURL(url).catch(() => {});
+      const wc = rt.view.webContents;
+      const hist = rt.discardedHistory;
+      rt.discardedHistory = null;
+      if (rt.discarded) {
+        rt.discarded = false;
+        this.state.update(id, { discarded: false });
+      }
+      // A discarded tab gets its back/forward list back; a restored (never shown) one just loads.
+      const reload = (): void => void wc.loadURL(url).catch(() => {});
+      if (hist && hist.entries.length > 0) {
+        wc.navigationHistory.restore({ entries: hist.entries, index: hist.index }).catch(reload);
+      } else {
+        reload();
+      }
     }
     rt.view.webContents.focus();
+  }
+
+  // ---------- inactive-tab discard ----------
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+  private sweeping = false;
+
+  /** Starts the periodic sweep (every minute). Safe to call once; cleared by `destroyAll`. */
+  startDiscardSweeps(intervalMs = 60_000): void {
+    if (this.sweepTimer) return;
+    this.sweepTimer = setInterval(() => void this.sweepInactive().catch(() => undefined), intervalMs);
+    this.sweepTimer.unref?.();
+  }
+
+  /** Discards every background tab the policy allows. Returns how many were discarded. */
+  async sweepInactive(now = Date.now(), idleOverrideMs?: number): Promise<number> {
+    const policy = this.host.discardPolicy?.();
+    if (!policy?.enabled || this.sweeping) return 0;
+    this.sweeping = true;
+    let n = 0;
+    try {
+      for (const id of this.state.ids()) {
+        if (await this.discardIfIdle(id, now, idleOverrideMs ?? policy.idleMs)) n++;
+      }
+    } finally {
+      this.sweeping = false;
+    }
+    return n;
+  }
+
+  /**
+   * Frees the page of one background tab: destroys its view (the renderer process ends) and puts a fresh, unloaded view
+   * in its place. Title, icon, address, zoom and the back/forward list are kept; the page reloads when the tab is
+   * activated. Returns false (and changes nothing) when the policy says no or the unsaved-input probe is not clean.
+   */
+  async discardIfIdle(id: string, now: number, idleMs: number): Promise<boolean> {
+    const rt = this.runtimes.get(id);
+    const tab = this.state.get(id);
+    if (!rt || !tab) return false;
+    const wc = rt.view.webContents;
+    if (wc.isDestroyed()) return false;
+    const facts = (dirty: boolean | 'unknown') => ({
+      active: this.state.active === id,
+      pinned: tab.pinned,
+      audible: wc.isCurrentlyAudible(),
+      loading: tab.loading || wc.isLoading(),
+      url: tab.url,
+      lastActiveAt: this.state.lastActiveAtOf(id) ?? now,
+      hasLivePage: !rt.pendingUrl && !rt.discarded,
+      showingError: rt.failedUrl !== null || tab.security === 'error',
+      dirtyInput: dirty,
+    });
+    // Cheap checks first; only then ask the page about unsaved input.
+    const pre = discardVerdict(facts(false), now, idleMs);
+    if (!pre.discard) return false;
+    let dirty: boolean | 'unknown' = 'unknown';
+    try {
+      dirty = await Promise.race([
+        wc.executeJavaScript(DIRTY_INPUT_PROBE, false) as Promise<boolean>,
+        new Promise<'unknown'>((r) => setTimeout(() => r('unknown'), 1500)),
+      ]);
+    } catch {
+      dirty = 'unknown';
+    }
+    // The tab may have been activated, navigated or closed while the probe ran.
+    const rt2 = this.runtimes.get(id);
+    const tab2 = this.state.get(id);
+    if (!rt2 || rt2 !== rt || !tab2 || wc.isDestroyed()) return false;
+    const verdict = discardVerdict({ ...facts(dirty), url: tab2.url, loading: tab2.loading || wc.isLoading(), showingError: rt.failedUrl !== null || tab2.security === 'error', pinned: tab2.pinned }, now, idleMs);
+    if (!verdict.discard) return false;
+
+    let hist: Runtime['discardedHistory'] = null;
+    try {
+      hist = { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() };
+    } catch {
+      hist = null;
+    }
+    this.host.pageGone(wc.id, true);
+    wc.removeAllListeners();
+    wc.close();
+    rt.view = this.newView();
+    this.wire(id, rt.view.webContents);
+    rt.pendingUrl = tab2.url;
+    rt.discarded = true;
+    rt.discardedHistory = hist;
+    rt.restoreZoom = tab2.zoom !== 1 ? tab2.zoom : null;
+    this.state.update(id, { discarded: true, loading: false, blocked: 0 });
+    this.host.pageNavigating?.(id);
+    this.scheduleEmit();
+    return true;
   }
 
   /** Called by the window layout code so the active view is always sized correctly. */
@@ -620,10 +739,14 @@ export class TabManager {
       if (this.runtimes.get(id)?.downloadUrls.has(validatedUrl)) return;
       void wc.loadURL(errorPageUrl(validatedUrl, description, code)).catch(() => {});
     });
+    // Sad tab: the page's process died (crash, out of memory, killed). The tab stays, shows the error page with a
+    // "Try again" link and reloads on demand; other tabs are unaffected. Never auto-reloads (no crash loops).
     wc.on('render-process-gone', (_e, details) => {
+      if (details.reason === 'clean-exit') return;
       const failed = this.state.get(id)?.url ?? '';
+      this.state.update(id, { loading: false });
       if (isAllowedPageNavigation(failed)) {
-        void wc.loadURL(errorPageUrl(failed, `The page process ended (${details.reason})`, 0)).catch(() => {});
+        void wc.loadURL(errorPageUrl(failed, sadTabMessage(details.reason), 0)).catch(() => {});
       }
     });
     wc.on('found-in-page', (_e, result) => {

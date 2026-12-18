@@ -237,6 +237,8 @@ export const invokeSchemas = {
   'vpn:removeOrphan': z.object({ name: z.string().min(1).max(64) }).strict(),
   'vpn:connect': z.object({ id: Id }).strict(),
   'vpn:disconnect': Empty,
+  'session:recoveryGet': Empty,
+  'session:recoveryAction': z.object({ action: z.enum(['restore', 'dismiss']) }).strict(),
   'vpn:cancel': Empty,
   'vpn:reconnect': Empty,
   'vpn:setSettings': z.object({ verifyIp: z.boolean().optional(), ipEchoUrl: z.string().max(300).optional(), autoReconnect: z.boolean().optional() }).strict(),

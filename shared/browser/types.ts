@@ -22,12 +22,21 @@ export interface TabDto {
   shieldOn: boolean;
   /** Pop-ups the page tried to open and we blocked. */
   popupsBlocked: number;
+  /** The page was unloaded to free memory; it reloads when the tab is activated. */
+  discarded?: boolean;
 }
 
 export interface TabsSnapshot {
   tabs: TabDto[];
   activeId: string | null;
   canReopenClosed: boolean;
+}
+
+/** Shown after an unclean exit (crash, power loss, killed process). */
+export interface RecoveryBarState {
+  /** `restored`: the tabs were reopened automatically (startup = continue). `offer`: a New Tab opened and the user chooses. */
+  kind: 'restored' | 'offer';
+  tabCount: number;
 }
 
 export interface FindResult {

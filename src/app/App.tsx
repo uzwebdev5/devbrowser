@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { FindBar } from '../components/FindBar';
 import { TabStrip } from '../components/TabStrip';
 import { Toolbar } from '../components/Toolbar';
+import { RecoveryBar } from '../components/RecoveryBar';
 import { TranslateBar } from '../components/TranslateBar';
 import { selectActiveTab, useBrowserStore } from '../stores/browser-store';
 
@@ -35,6 +36,7 @@ export function App() {
       api.on('translate:bar', (b) => store.setTranslateBar(b)),
       api.on('ai:sidebarOpen', (o) => store.setSidebarOpen(o)),
       api.on('vpn:state', (v) => store.setVpn(v)),
+      api.on('session:recovery', (r) => store.setRecovery(r)),
       api.on('ui:command', (c) => {
         if (c === 'focus-address') useBrowserStore.getState().requestAddressFocus();
         else useBrowserStore.getState().openFind();
@@ -42,6 +44,7 @@ export function App() {
     ];
     api.tabs.list().then((s) => store.setTabs(s.tabs, s.activeId, s.canReopenClosed)).catch(console.error);
     api.settings.get().then((s) => store.setSettings(s)).catch(console.error);
+    if (!incognito) api.session.recoveryGet().then((r) => store.setRecovery(r)).catch(console.error);
     api.vpn.get().then((v) => store.setVpn(v)).catch(console.error);
     api.downloads.summary().then((d) => store.setDownloads(d)).catch(console.error);
     if (!incognito) api.workspaces.get().then((w) => store.setWorkspaces(w)).catch(console.error);
@@ -68,6 +71,7 @@ export function App() {
       </div>
       <Toolbar />
       {findOpen && <FindBar />}
+      <RecoveryBar />
       <TranslateBar />
       {loading && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">

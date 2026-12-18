@@ -29,12 +29,17 @@ export function installTestHooks(o: { cores: CoreRegistry<BrowserCore>; services
             const snap = core.tabs.snapshot();
             return send(res, 200, {
               activeTab: snap.activeId,
-              tabs: snap.tabs.map((t) => ({ id: t.id, url: t.url, title: t.title })),
+              tabs: snap.tabs.map((t) => ({ id: t.id, url: t.url, title: t.title, discarded: t.discarded === true, pinned: t.pinned })),
               partition: core.tabs.currentPartition,
               workspaces: core.workspacesState(),
               vault: o.vaultCtl.statusDto(),
               pending: o.vaultCtl.pendingFor(core),
             });
+          }
+          if (req.url === '/discard') {
+            // Runs one discard sweep now with the given idle threshold (default 0 = every eligible background tab).
+            const n = await core.tabs.sweepInactive(Date.now() + 1, Number(body['idleMs'] ?? 0));
+            return send(res, 200, { discarded: n });
           }
           if (req.url === '/vault-fill') {
             const tabId = core.tabs.activeTabId();

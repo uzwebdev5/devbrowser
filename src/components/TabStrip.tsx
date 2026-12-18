@@ -98,7 +98,9 @@ export function TabStrip() {
             role="tab"
             aria-selected={active}
             draggable
-            title={tabLabel(tab)}
+            title={tab.discarded ? `${tabLabel(tab)}\n(unloaded to save memory; reloads when you open it)` : tabLabel(tab)}
+            data-discarded={tab.discarded ? 'true' : undefined}
+            data-testid="tab"
             onDragStart={(e) => onDragStart(e, tab.id)}
             onDragOver={(e) => onDragOver(e, index)}
             onDrop={(e) => onDrop(e, index)}
@@ -113,7 +115,7 @@ export function TabStrip() {
             }}
             className={`no-drag group relative flex h-8 min-w-0 items-center gap-2 rounded-t-lg px-2.5 text-[12px] transition-colors ${
               tab.pinned ? 'w-10 shrink-0 justify-center px-0' : 'max-w-[220px] flex-1 basis-0'
-            } ${active ? 'bg-surface text-fg' : 'text-muted hover:bg-hover hover:text-fg'} ${dragId === tab.id ? 'opacity-40' : ''} ${
+            } ${active ? 'bg-surface text-fg' : 'text-muted hover:bg-hover hover:text-fg'} ${dragId === tab.id ? 'opacity-40' : tab.discarded ? 'opacity-60' : ''} ${
               dropping ? 'outline outline-2 outline-primary' : ''
             }`}
           >

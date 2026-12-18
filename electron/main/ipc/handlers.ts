@@ -459,6 +459,8 @@ export function registerIpcHandlers(
     for (const c of cores.all()) c.sidebar.send('ai:event', { type: 'state' });
   });
   reg.handle('ai:toggleSidebar', (_r, e) => win(e).toggleSidebar());
+  reg.handle('session:recoveryGet', (_r, e) => win(e).recoveryState());
+  reg.handle('session:recoveryAction', (r, e) => win(e).recoveryAction(r.action));
   reg.handle('translate:barAction', (r, e) => win(e).translator.action(r.tabId, r.action));
 
   reg.handle('ai:state', (_r, e) => {

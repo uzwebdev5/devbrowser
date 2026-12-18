@@ -117,9 +117,16 @@ export class TabState {
   activate(id: string): boolean {
     const t = this.tabs.find((x) => x.id === id);
     if (!t) return false;
+    // The tab being left was "last used" now (the discard policy measures idle time from here).
+    const prev = this.activeId && this.activeId !== id ? this.tabs.find((x) => x.id === this.activeId) : undefined;
+    if (prev) prev.lastActiveAt = this.now();
     this.activeId = id;
     t.lastActiveAt = this.now();
     return true;
+  }
+
+  lastActiveAtOf(id: string): number | undefined {
+    return this.tabs.find((x) => x.id === id)?.lastActiveAt;
   }
 
   /**
@@ -246,5 +253,6 @@ function toDto(t: TabRecord): TabDto {
     blocked: t.blocked,
     shieldOn: t.shieldOn,
     popupsBlocked: t.popupsBlocked,
+    ...(t.discarded ? { discarded: true } : {}),
   };
 }

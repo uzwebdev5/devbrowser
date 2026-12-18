@@ -18,6 +18,7 @@ import { ClipboardGuard } from './vault/clipboard-guard';
 import { EphemeralTestProtector } from './ai/test-protector';
 import type { FetchLike } from './ai/provider';
 import { SafeStorageProtector } from './vault/safe-storage-protector';
+import { CrashLog } from './diagnostics/crash-log';
 import { installTestHooks } from './test-hooks';
 import { createServices } from './services';
 import { registerIpcHandlers } from './ipc/handlers';
@@ -47,6 +48,17 @@ async function main(): Promise<void> {
   await app.whenReady();
 
   const userData = app.getPath('userData');
+  // GPU / utility process crashes are logged (no page data). Repeated GPU failures are only logged: there is no
+  // auto-fallback (documented in ARCHITECTURE.md section 9).
+  const crashLog = new CrashLog(join(userData, 'crash.log'));
+  app.on('render-process-gone', (_e, _wc, d) => {
+    if (d.reason === 'clean-exit') return;
+    crashLog.record({ kind: 'renderer', reason: d.reason, exitCode: d.exitCode });
+  });
+  app.on('child-process-gone', (_e, d) => {
+    if (d.reason === 'clean-exit') return;
+    crashLog.record({ kind: d.type, reason: d.reason, exitCode: d.exitCode, ...(d.name ? { name: d.name } : {}) });
+  });
   let opened: ReturnType<typeof openAndMigrate>;
   try {
     opened = openAndMigrate(join(userData, 'devbrowser.db'));

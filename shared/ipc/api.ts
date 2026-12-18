@@ -1,5 +1,5 @@
 import type { Suggestion } from '../address-bar/suggestions';
-import type { FindResult, TabDto, TabsSnapshot, UiCommand, WindowState } from '../browser/types';
+import type { FindResult, RecoveryBarState, TabDto, TabsSnapshot, UiCommand, WindowState } from '../browser/types';
 import type { Bookmark, BookmarkFolder, HistoryEntry } from '../data/types';
 import type { DownloadDto, DownloadsSummary } from '../downloads/types';
 import type { NewTabData } from '../newtab/types';
@@ -41,6 +41,7 @@ export interface EventPayloads {
   'translate:bar': TranslateBarState;
   'ai:sidebarOpen': boolean;
   'vpn:state': VpnPanelState;
+  'session:recovery': RecoveryBarState | null;
 }
 
 export interface SuggestState {
@@ -140,6 +141,10 @@ export interface DevBrowserApi {
     get(): Promise<VpnPanelState>;
     /** Toolbar VPN button: opens/closes the DevVPN panel (anchor = button's bottom-right corner). */
     togglePanel(x: number, y: number): Promise<void>;
+  };
+  session: {
+    recoveryGet(): Promise<RecoveryBarState | null>;
+    recoveryAction(action: 'restore' | 'dismiss'): Promise<void>;
   };
   vault: {
     /** Key button: native menu with the logins for the active page (anchor = button's bottom-right corner). */

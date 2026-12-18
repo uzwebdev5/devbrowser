@@ -5,7 +5,9 @@ import { normalizeBookmarkUrl } from '../../../shared/bookmarks/url';
 import { SuggestOverlay } from '../address-bar/suggest-overlay';
 import type { AppServices } from '../services';
 import { matchShortcut, type ShortcutCommand } from '../../../shared/browser/shortcuts';
-import type { FindResult, TabsSnapshot, UiCommand } from '../../../shared/browser/types';
+import type { FindResult, RecoveryBarState, TabsSnapshot, UiCommand } from '../../../shared/browser/types';
+import type { SessionService } from '../session/session-service';
+import { NEW_TAB_URL } from '../../../shared/address-bar/url-policy';
 import type { EventPayloads } from '../../../shared/ipc/api';
 import type { EventChannel } from '../../../shared/ipc/channels';
 import type { Theme } from '../../../shared/ipc/contract';
@@ -251,6 +253,7 @@ export class BrowserCore implements TabHost {
     if (this.incognito) ui.searchParams.set('incognito', '1');
     await this.chromeView.webContents.loadURL(ui.href);
     this.window.show();
+    this.tabs.startDiscardSweeps();
   }
 
   get services(): AppServices {
@@ -285,19 +288,31 @@ export class BrowserCore implements TabHost {
     let restore = plan.tabs.length > 0;
     if (restore && settings.get('startup.mode') === 'newtab') {
       restore = false;
-      if (!wasClean) {
-        const { response } = await dialog.showMessageBox({
-          type: 'question',
-          buttons: ['Restore tabs', 'Start fresh'],
-          defaultId: 0,
-          cancelId: 1,
-          message: 'DevBrowser closed unexpectedly.',
-          detail: `Restore the ${plan.tabs.length} tab(s) that were open?`,
-        });
-        restore = response === 0;
-      }
+      // After an unclean exit offer the tabs in a bar (not a blocking dialog): nothing reopens unless the user says so.
+      if (!wasClean) this.recovery = { state: { kind: 'offer', tabCount: plan.tabs.length }, plan };
     }
     if (!(restore && this.tabs.restore(plan.tabs, plan.activeIndex))) this.tabs.create({ activate: true });
+    // Startup = continue: tabs were restored as usual; after an unclean exit say so (approved item 17 keeps restoring).
+    else if (!wasClean) this.recovery = { state: { kind: 'restored', tabCount: plan.tabs.length }, plan };
+  }
+
+  /** "DevBrowser didn't shut down correctly" bar (main window only; never in a private window). */
+  private recovery: { state: RecoveryBarState; plan: { tabs: ReturnType<SessionService['load']>['tabs']; activeIndex: number } } | null = null;
+
+  recoveryState(): RecoveryBarState | null {
+    return this.recovery?.state ?? null;
+  }
+
+  recoveryAction(action: 'restore' | 'dismiss'): void {
+    const r = this.recovery;
+    this.recovery = null;
+    if (r && action === 'restore' && r.state.kind === 'offer') {
+      const pristine = this.tabs.snapshot().tabs.filter((t) => t.url === NEW_TAB_URL);
+      this.tabs.restore(r.plan.tabs, r.plan.activeIndex);
+      // The New Tab opened for the offer is dropped when the user never touched it.
+      for (const t of pristine) if (this.tabs.snapshot().tabs.length > 1) this.tabs.close(t.id);
+    }
+    this.send('session:recovery', null);
   }
 
   // ---------- layout ----------
@@ -761,6 +776,11 @@ export class BrowserCore implements TabHost {
   pageLoaded(tabId: string): void {
     if (tabId !== this.tabs.activeTabId()) return;
     setTimeout(() => void this.translator.maybeOffer(tabId).catch(() => undefined), 600);
+  }
+
+  discardPolicy(): { enabled: boolean; idleMs: number } {
+    const s = this.opts.services.settings;
+    return { enabled: s.get('tabs.discard_enabled'), idleMs: s.get('tabs.discard_minutes') * 60_000 };
   }
 
   tabDestroyed(tabId: string): void {

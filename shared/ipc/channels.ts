@@ -45,6 +45,8 @@ export const CHROME_INVOKE_CHANNELS = [
   'translate:barAction',
   'vpn:chromeGet',
   'vpn:togglePanel',
+  'session:recoveryGet',
+  'session:recoveryAction',
 ] as const;
 
 /** Calls the address-bar suggestion overlay may make. */
@@ -189,7 +191,7 @@ export type PageHost = (typeof PAGE_HOSTS)[number];
 
 export const INVOKE_CHANNELS = [...CHROME_INVOKE_CHANNELS, ...OVERLAY_INVOKE_CHANNELS, ...SIDEBAR_INVOKE_CHANNELS, ...PANEL_INVOKE_CHANNELS, ...PAGE_INVOKE_CHANNELS] as const;
 
-export const EVENT_CHANNELS = ['tabs:state', 'find:result', 'ui:command', 'window:state', 'settings:changed', 'downloads:summary', 'workspaces:state', 'translate:bar', 'ai:sidebarOpen', 'vpn:state'] as const;
+export const EVENT_CHANNELS = ['tabs:state', 'find:result', 'ui:command', 'window:state', 'settings:changed', 'downloads:summary', 'workspaces:state', 'translate:bar', 'ai:sidebarOpen', 'vpn:state', 'session:recovery'] as const;
 export const OVERLAY_EVENT_CHANNELS = ['suggest:state'] as const;
 export const SIDEBAR_EVENT_CHANNELS = ['ai:event'] as const;
 export const PANEL_EVENT_CHANNELS = ['panel:state'] as const;

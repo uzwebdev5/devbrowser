@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { FindResult, TabDto } from '../../shared/browser/types';
+import type { FindResult, RecoveryBarState, TabDto } from '../../shared/browser/types';
 import type { DownloadsSummary } from '../../shared/downloads/types';
 import type { BrowserSettings } from '../../shared/ipc/contract';
 import type { TranslateBarState } from '../../shared/ai/types';
@@ -19,6 +19,7 @@ interface BrowserState {
   downloads: DownloadsSummary;
   workspaces: WorkspacesState;
   translateBar: TranslateBarState;
+  recovery: RecoveryBarState | null;
   sidebarOpen: boolean;
   vpn: VpnPanelState | null;
   findOpen: boolean;
@@ -35,6 +36,7 @@ interface BrowserState {
   setDownloads(d: DownloadsSummary): void;
   setWorkspaces(w: WorkspacesState): void;
   setTranslateBar(b: TranslateBarState): void;
+  setRecovery(r: RecoveryBarState | null): void;
   setSidebarOpen(v: boolean): void;
   setVpn(v: VpnPanelState): void;
   setFindResult(r: FindResult | null): void;
@@ -53,6 +55,7 @@ export const useBrowserStore = create<BrowserState>((set) => ({
   downloads: { active: 0, progress: null, completedUnseen: 0 },
   workspaces: { workspaces: [], activeId: '' },
   translateBar: { kind: 'none' },
+  recovery: null,
   sidebarOpen: false,
   vpn: null,
   findOpen: false,
@@ -75,6 +78,7 @@ export const useBrowserStore = create<BrowserState>((set) => ({
   setDownloads: (downloads) => set({ downloads }),
   setWorkspaces: (workspaces) => set({ workspaces }),
   setTranslateBar: (translateBar) => set({ translateBar }),
+  setRecovery: (recovery) => set({ recovery }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setVpn: (vpn) => set({ vpn }),
   setFindResult: (findResult) => set({ findResult }),
